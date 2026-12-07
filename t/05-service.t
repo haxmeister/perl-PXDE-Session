@@ -90,6 +90,7 @@ if (open my $fh, '<', $marker) { local $/; $record = <$fh>; close $fh }
 is($record, 'listening', 'service socket still present during component shutdown');
 is($s->component_pid('panel'), undef, 'component collected');
 is($s->service_pid, undef, 'service collected after component');
+ok(!-e "$dir/pxde-service.sock", 'service cleaned its socket on ordered shutdown');
 is($s->child_pid, undef, 'window manager collected last');
 
 done_testing;

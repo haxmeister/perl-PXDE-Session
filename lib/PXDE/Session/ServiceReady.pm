@@ -3,7 +3,7 @@ use v5.36;
 use Scalar::Util qw(weaken);
 use Linux::Event::Kernel::Process;
 use Linux::Event::Kernel::Timer;
-use POSIX qw(SIGTERM SIGKILL);
+use POSIX qw(SIGINT SIGTERM SIGKILL);
 
 sub new ($class, %args) {
     require PXDE::Service::Client;
@@ -20,7 +20,7 @@ sub new ($class, %args) {
     my $weak = $self;
     weaken($weak);
     $self->{child} = Linux::Event::Kernel::Process->spawn(
-        loop => $self->{loop}, stdin => 'null', stdout => 'pipe',
+        loop => $self->{loop}, stdin => 'null', stdout => 'pipe', unblock_signals => [SIGINT, SIGTERM],
         command => [@{$args{command}}, '--runtime-dir', $dir, '--notify-ready',
             $self->{x11} ? '--x11' : '--no-x11'],
         on_stdout => sub ($p, $bytes) { $weak->_stdout($bytes) if $weak },

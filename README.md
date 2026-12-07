@@ -3,8 +3,11 @@
 Start and supervise a PXDE desktop session. This is a development
 checkpoint, not a complete desktop session.
 
-Requires Linux, Perl 5.36 or newer, and Linux::Event 0.120 or newer.
-No graphical libraries are required.
+Requires Linux, Perl 5.36 or newer, and Linux::Event with Process's
+unblock_signals option (currently on the fix/process-spawn-signal-mask
+branch). The released 0.120 does not yet have this option. No graphical
+libraries are required. The session unblocks SIGINT and SIGTERM in its
+children without changing the parent's signal watch.
 
 ## Build and test
 

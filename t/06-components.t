@@ -1,6 +1,7 @@
 use v5.36;
 use Test::More;
 use POSIX qw(SIGUSR1 SIGUSR2);
+use File::Temp qw(tempdir);
 use Linux::Event::Kernel::Signal;
 use Linux::Event::Kernel::Timer;
 use PXDE::Session;
@@ -8,7 +9,7 @@ use PXDE::Session::Config;
 
 sub cfg (@components) {
     PXDE::Session::Config->new(window_manager => [$^X, '-e', 'sleep 60'],
-        components => \@components, shutdown_timeout => 0.1);
+        components => \@components, shutdown_timeout => 0.5);
 }
 sub component ($name, $code) {
     return { name => $name, command => [$^X, '-e', $code] };
@@ -16,8 +17,12 @@ sub component ($name, $code) {
 
 # Confirm both children have installed their handlers before shutdown.
 # One ignores TERM to exercise the shared forced-stop deadline.
+my $dir = tempdir(CLEANUP => 1);
+my $marker = "$dir/term-handled";
 my $s = PXDE::Session->new(config => cfg(
-    component('panel', '$SIG{TERM} = sub { exit 0 }; kill "USR1", getppid(); sleep 60'),
+    {name => 'panel', command => [$^X, '-e',
+        '$SIG{TERM} = sub { open my $f, ">", $ARGV[0] or die $!; close $f; exit 0 }; kill "USR1", getppid(); sleep 60',
+        $marker]},
     component('desktop', '$SIG{TERM} = "IGNORE"; kill "USR2", getppid(); sleep 60'),
 ));
 my %seen;
@@ -36,6 +41,7 @@ my $guard = Linux::Event::Kernel::Timer->new(loop => $s->loop, after => 5,
 is($s->run, 0, 'both components and manager stopped');
 $guard->cancel;
 is($s->component_pid('panel'), undef, 'panel reaped');
+ok(-e $marker, 'panel TERM handler ran before shutdown deadline');
 is($s->component_pid('desktop'), undef, 'desktop reaped after deadline');
 is($s->child_pid, undef, 'manager reaped');
 

@@ -21,7 +21,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libssl-dev libxcb1 xvfb xfwm4 dbus-daemon dbus-x11 xfconf
       - name: Install Linux::Event
-        run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
+        run: |
+          git clone -b fix/process-spawn-signal-mask https://github.com/haxmeister/perl-linux-event.git /tmp/linux-event
+          (cd /tmp/linux-event && git checkout 8d99d5e46c67019ad639447d7eb4c909a8f2a820 && perl Makefile.PL && make && make install)
       - name: Install PXDE::XCB
         run: cpanm --notest https://github.com/haxmeister/perl-PXDE-XCB.git
       - name: Install shared service and dependencies

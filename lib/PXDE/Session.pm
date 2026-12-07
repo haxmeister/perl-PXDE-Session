@@ -65,7 +65,7 @@ sub start ($self) {
         $self->{child} = Linux::Event::Kernel::Process->spawn(
             loop => $self->{loop},
             command => $self->{config}->window_manager,
-            stdin => 'null',
+            stdin => 'null', unblock_signals => [SIGINT, SIGTERM],
             on_exit => sub ($process) {
                 my $code = $process->exit_code;
                 my $sig = $process->term_signal;
@@ -149,7 +149,7 @@ sub _start_components ($self) {
         my $name = $entry->{name};
         my $ok = eval {
             $self->{components}{$name} = Linux::Event::Kernel::Process->spawn(
-                loop => $self->{loop}, command => $entry->{command}, stdin => 'null',
+                loop => $self->{loop}, command => $entry->{command}, stdin => 'null', unblock_signals => [SIGINT, SIGTERM],
                 on_exit => sub ($p) {
                     $weak->_component_exit($name, $p) if $weak;
                 },

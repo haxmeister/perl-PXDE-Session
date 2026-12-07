@@ -10,3 +10,5 @@ Revision history for PXDE::Session
     - Verify IPC ping and X11 worker readiness; stop the service before the manager.
     - Start and supervise an ordered list of foreground desktop components.
     - Stop components before the shared service and window manager.
+    - Unblock shutdown signals in spawned children using Linux::Event's new
+      unblock_signals option; preserve the parent's signalfd signal mask.
