@@ -1,0 +1,39 @@
+#!/usr/bin/env perl
+use v5.36;
+use Getopt::Long qw(GetOptions);
+use JSON::PP ();
+use PXDE::Session;
+use PXDE::Session::Config;
+
+my ($path, $run, $help, $version, $check);
+GetOptions('config=s' => \$path, 'run' => \$run, 'check' => \$check,
+    'help' => \$help, 'version' => \$version) or exit 2;
+if (@ARGV || ($run && $check)) { die "Invalid arguments; use --help\n" }
+if ($help) {
+    print "Usage: pxde-session [--config FILE] [--check | --run]\n",
+          "       pxde-session --help | --version\n",
+          "Default: check and print settings without starting programs.\n",
+          "--run is experimental; use only mock programs or a private X display.\n";
+    exit 0;
+}
+if ($version) { say "PXDE::Session $PXDE::Session::VERSION"; exit 0 }
+my $config = eval {
+    if (defined $path) { PXDE::Session::Config->load($path) }
+    else {
+        my $default = PXDE::Session::Config->default_path;
+        (-e $default || -l $default) ? PXDE::Session::Config->load($default)
+            : PXDE::Session::Config->new;
+    }
+};
+if (!$config) { warn $@; exit 2 }
+if (!$run) {
+    print JSON::PP->new->canonical->pretty->encode($config->as_hash);
+    exit 0;
+}
+if (!defined $path) {
+    warn "--run requires an explicit --config FILE in this development version\n";
+    exit 2;
+}
+my $status = eval { PXDE::Session->new(config => $config)->run };
+if ($@) { warn $@; exit 1 }
+exit $status;

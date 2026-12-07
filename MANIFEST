@@ -1,0 +1,14 @@
+Changes
+LICENSE
+MANIFEST
+Makefile.PL
+README.md
+SECURITY.md
+bin/pxde-session
+lib/PXDE/Session.pm
+lib/PXDE/Session/Config.pm
+t/00-load.t
+t/01-config.t
+t/02-lifecycle.t
+t/03-cli.t
+MANIFEST.SKIP

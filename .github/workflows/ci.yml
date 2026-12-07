@@ -1,0 +1,35 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        perl: ['5.36', '5.40', '5.44']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+          multi-thread: true
+      - name: Install Linux::Event
+        run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
+      - name: Build and test
+        run: |
+          perl Makefile.PL
+          make
+          timeout 90s make test
+      - name: Check distribution
+        run: |
+          make distcheck
+          make dist
+          tar -tzf PXDE-Session-0.001.tar.gz
+          mkdir dist-test
+          tar -xzf PXDE-Session-0.001.tar.gz -C dist-test
+          cd dist-test/PXDE-Session-0.001
+          perl Makefile.PL
+          make
+          timeout 90s make test

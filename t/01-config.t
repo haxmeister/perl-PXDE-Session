@@ -1,0 +1,39 @@
+use v5.36;
+use Test::More;
+use File::Temp qw(tempdir);
+use PXDE::Session::Config;
+my $c = PXDE::Session::Config->new;
+is_deeply($c->window_manager, ['xfwm4'], 'default manager');
+is($c->shutdown_timeout, 5, 'default timeout');
+my $cmd = $c->window_manager;
+push @$cmd, '--replace';
+is_deeply($c->window_manager, ['xfwm4'], 'command is copied');
+for my $bad ({extra => 1}, {window_manager => []},
+    {window_manager => ['']}, {window_manager => ['x', undef]},
+    {window_manager => ["x\0"]}, {shutdown_timeout => 0},
+    {shutdown_timeout => 61}, {shutdown_timeout => 'NaN'}) {
+    ok(!eval { PXDE::Session::Config->new(%$bad); 1 }, 'reject bad setting');
+}
+my $dir = tempdir(CLEANUP => 1);
+local $ENV{HOME} = $dir;
+local $ENV{XDG_CONFIG_HOME} = 'relative';
+is(PXDE::Session::Config->default_path, "$dir/.config/pxde/session.json", 'fallback path');
+local $ENV{XDG_CONFIG_HOME} = "$dir/custom";
+is(PXDE::Session::Config->default_path, "$dir/custom/pxde/session.json", 'XDG path');
+my $path = "$dir/session.json";
+for my $case (
+    ['{"window_manager":["mock","a b"],"shutdown_timeout":0.25}', 1],
+    ['[]', 0], ['{', 0], ['{"unknown":1}', 0],
+    [' ' x 65_537, 0]) {
+    open my $fh, '>:raw', $path or die $!;
+    print {$fh} $case->[0];
+    close $fh or die $!;
+    my $cfg = eval { PXDE::Session::Config->load($path) };
+    is(!!$cfg, !!$case->[1], 'file validation');
+    if ($cfg) {
+        is_deeply($cfg->window_manager, ['mock', 'a b'], 'argument with space');
+        is($cfg->shutdown_timeout, 0.25, 'fractional timeout');
+    }
+}
+ok(!eval { PXDE::Session::Config->load("$dir/missing"); 1 }, 'missing file rejected');
+done_testing;
