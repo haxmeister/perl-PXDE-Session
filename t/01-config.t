@@ -25,6 +25,23 @@ for my $bad ({extra => 1}, {window_manager => []},
     {service_command => ['pxde-service', undef]}) {
     ok(!eval { PXDE::Session::Config->new(%$bad); 1 }, 'reject bad setting');
 }
+is_deeply($c->components, [], 'no components by default');
+my $components = PXDE::Session::Config->new(components => [
+    {name => 'panel', command => ['pxde-panel', '--service']},
+    {name => 'desktop', command => ['desktop-program']},
+]);
+my $copy = $components->components;
+$copy->[0]{command}[0] = 'changed';
+is_deeply($components->components, [
+    {name => 'panel', command => ['pxde-panel', '--service']},
+    {name => 'desktop', command => ['desktop-program']},
+], 'ordered component list is copied');
+for my $bad (undef, {}, [ {} ], [{name => 'service', command => ['x']}],
+    [{name => 'bad name', command => ['x']}], [{name => 'x', command => []}],
+    [{name => 'x', command => ['x'], extra => 1}],
+    [{name => 'x', command => ['x']}, {name => 'x', command => ['y']}]) {
+    ok(!eval { PXDE::Session::Config->new(components => $bad); 1 }, 'reject bad components');
+}
 my $dir = tempdir(CLEANUP => 1);
 local $ENV{HOME} = $dir;
 local $ENV{XDG_CONFIG_HOME} = 'relative';

@@ -24,14 +24,31 @@ sub new ($class, %option) {
         startup_timeout => 10,
         x11 => 0,
         service_command => undef,
+        components => [],
         %option,
     );
     croak 'Unknown setting: ' . join(', ', sort grep {
-        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11' && $_ ne 'service_command'
-    } keys %config) if keys(%config) != 5;
+        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11' && $_ ne 'service_command' && $_ ne 'components'
+    } keys %config) if keys(%config) != 6;
     my $cmd = _command($config{window_manager}, 'window_manager');
     my $service = defined($config{service_command})
         ? _command($config{service_command}, 'service_command') : undef;
+    my $list = $config{components};
+    croak 'components must be an array with at most 32 entries'
+        unless ref($list) eq 'ARRAY' && @$list <= 32;
+    my (@components, %seen);
+    for my $entry (@$list) {
+        croak 'Each component needs a name and command'
+            unless ref($entry) eq 'HASH' && keys(%$entry) == 2
+                && exists($entry->{name}) && exists($entry->{command});
+        my $name = $entry->{name};
+        croak 'Invalid or reserved component name'
+            unless defined($name) && !ref($name)
+                && $name =~ /\A[a-zA-Z][a-zA-Z0-9_-]{0,63}\z/
+                && $name ne 'window_manager' && $name ne 'service';
+        croak "Duplicate component name: $name" if $seen{$name}++;
+        push @components, { name => "$name", command => _command($entry->{command}, $name) };
+    }
     my @cmd = @$cmd;
     my $timeout = $config{shutdown_timeout};
     croak 'shutdown_timeout must be a number from 0.01 to 60 seconds'
@@ -49,7 +66,7 @@ sub new ($class, %option) {
         unless defined($x11) && !ref($x11) && $x11 =~ /\A[01]\z/;
     return bless { window_manager => \@cmd, shutdown_timeout => 0 + $timeout,
         startup_timeout => 0 + $startup, x11 => 0 + $x11,
-        service_command => $service }, $class;
+        service_command => $service, components => \@components }, $class;
 }
 
 sub _command ($cmd, $name) {
@@ -91,10 +108,13 @@ sub x11 ($self) { return $self->{x11} }
 sub service_command ($self) {
     return $self->{service_command} ? [@{$self->{service_command}}] : undef;
 }
+sub components ($self) {
+    return [map { { name => $_->{name}, command => [@{$_->{command}}] } } @{$self->{components}}];
+}
 sub as_hash ($self) {
     return { window_manager => $self->window_manager,
              shutdown_timeout => $self->shutdown_timeout, startup_timeout => $self->startup_timeout,
-             x11 => $self->x11, service_command => $self->service_command };
+             x11 => $self->x11, service_command => $self->service_command, components => $self->components };
 }
 
 1;
@@ -140,6 +160,18 @@ C<['pxde-service', '--icon-theme', 'Tango']> to start the shared service.
 The session adds its own readiness, runtime directory and X11 options.
 Do not supply those options in the list. The default is undef (disabled).
 
+C<components> is an optional ordered list of up to 32 entries. Each
+entry has a unique name and a command argument list. For example:
+
+  components => [
+      { name => 'panel', command => ['pxde-panel', '--service'] },
+  ]
+
+Names start with a letter and may contain letters, digits, underscores
+and hyphens (up to 64 characters). The names service and window_manager
+are reserved. The default list is empty. Commands must stay in the
+foreground. Each configured component is required in this checkpoint.
+
 =head2 load($path)
 
 Read settings from the given file. Missing files and bad JSON are errors.
@@ -169,6 +201,10 @@ Return the startup deadline in seconds.
 =head2 service_command
 
 Return a copy of the service command or undef if disabled.
+
+=head2 components
+
+Return a deep copy of the ordered component list.
 
 =head2 as_hash
 

@@ -18,3 +18,4 @@ t/PXDESessionTestDisplay.pm
 t/PXDESessionTestBus.pm
 lib/PXDE/Session/ServiceReady.pm
 t/05-service.t
+t/06-components.t

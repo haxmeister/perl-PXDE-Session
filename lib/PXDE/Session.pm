@@ -21,7 +21,7 @@ sub new ($class, %option) {
     croak 'Unknown option: ' . join(', ', sort keys %option) if %option;
     return bless {
         config => $config, on_ready => $ready, state => 'new', status => undef,
-        loop => Linux::Event::Loop->new,
+        loop => Linux::Event::Loop->new, components => {}, component_order => [],
     }, $class;
 }
 
@@ -31,6 +31,10 @@ sub loop ($self) { return $self->{loop} }
 sub child_pid ($self) { return $self->{child} ? $self->{child}->pid : undef }
 
 sub service_pid ($self) { return $self->{service} ? $self->{service}->pid : undef }
+
+sub component_pid ($self, $name) {
+    return $self->{components}{$name} ? $self->{components}{$name}->pid : undef;
+}
 
 sub start ($self) {
     croak 'Session can only be started once' unless $self->{state} eq 'new';
@@ -72,9 +76,9 @@ sub start ($self) {
                     $status = 1;
                 }
                 delete $self->{child};
-                if ($self->{service}) {
+                if ($self->{service} || keys %{$self->{components}}) {
                     $self->{failure} = $status || (!$requested ? 1 : 0);
-                    if ($self->{state} eq 'stopping') { $self->{service}->stop }
+                    if ($self->{state} eq 'stopping') { $self->_advance_shutdown }
                     else { $self->stop }
                 } else {
                     $self->_finish($status);
@@ -107,7 +111,7 @@ sub _wm_ready ($self) {
     return unless $self->{state} eq 'starting';
     $self->_clear_startup;
     my $command = $self->{config}->service_command;
-    return $self->_ready unless $command;
+    return $self->_start_components unless $command;
     my $weak = $self;
     weaken($weak);
     my $ok = eval {
@@ -116,7 +120,7 @@ sub _wm_ready ($self) {
             loop => $self->{loop}, command => $command,
             x11 => $self->{config}->x11, timeout => $self->{config}->startup_timeout,
             shutdown_timeout => $self->{config}->shutdown_timeout,
-            on_ready => sub { $weak->_ready if $weak },
+            on_ready => sub { $weak->_start_components if $weak },
             on_error => sub ($message) { $weak->_startup_failed($message) if $weak },
             on_exit => sub ($requested, $code, $signal) {
                 return unless $weak;
@@ -126,7 +130,7 @@ sub _wm_ready ($self) {
                     $weak->{failure} = 1;
                 }
                 if ($weak->{state} eq 'stopping') {
-                    $weak->_stop_wm;
+                    $weak->_advance_shutdown;
                 } else {
                     $weak->stop;
                 }
@@ -135,6 +139,39 @@ sub _wm_ready ($self) {
         1;
     };
     $self->_startup_failed("Cannot start PXDE service: $@") unless $ok;
+}
+
+sub _start_components ($self) {
+    return unless $self->{state} eq 'starting';
+    my $weak = $self;
+    weaken($weak);
+    for my $entry (@{$self->{config}->components}) {
+        my $name = $entry->{name};
+        my $ok = eval {
+            $self->{components}{$name} = Linux::Event::Kernel::Process->spawn(
+                loop => $self->{loop}, command => $entry->{command}, stdin => 'null',
+                on_exit => sub ($p) {
+                    $weak->_component_exit($name, $p) if $weak;
+                },
+            );
+            push @{$self->{component_order}}, $name;
+            1;
+        };
+        return $self->_startup_failed("Cannot start component $name: $@") unless $ok;
+    }
+    $self->_ready;
+}
+
+sub _component_exit ($self, $name, $process) {
+    delete $self->{components}{$name};
+    if ($self->{state} ne 'stopping') {
+        my $code = $process->exit_code;
+        my $sig = $process->term_signal;
+        my $reason = defined($code) ? "exit $code" : defined($sig) ? "signal $sig" : 'unknown status';
+        $self->_startup_failed("Component $name exited unexpectedly ($reason)\n");
+    } else {
+        $self->_advance_shutdown;
+    }
 }
 
 sub _ready ($self) {
@@ -171,9 +208,38 @@ sub stop ($self) {
     }
     $self->{state} = 'stopping';
     $self->_clear_startup;
+    $self->_advance_shutdown;
+    return $self;
+}
+
+sub _advance_shutdown ($self) {
+    # Give all remaining desktop components a common grace period.
+    # Do not stop the service while any of them is still running.
+    if (keys %{$self->{components}}) {
+        return if $self->{component_shutdown};
+        $self->{component_shutdown} = 1;
+        for my $name (reverse @{$self->{component_order}}) {
+            my $p = $self->{components}{$name} or next;
+            eval { $p->signal(SIGTERM); 1 } or warn "Could not stop $name: $@";
+        }
+        my $weak = $self;
+        weaken($weak);
+        $self->{component_deadline} = Linux::Event::Kernel::Timer->new(
+            loop => $self->{loop}, after => $self->{config}->shutdown_timeout,
+            on_timer => sub ($t) {
+                return unless $weak;
+                delete $weak->{component_deadline};
+                for my $name (reverse @{$weak->{component_order}}) {
+                    my $p = $weak->{components}{$name} or next;
+                    eval { $p->signal(SIGKILL); 1 } or warn "Could not kill $name: $@";
+                }
+            },
+        );
+        return;
+    }
+    if (my $t = delete $self->{component_deadline}) { $t->cancel }
     if ($self->{service}) { $self->{service}->stop }
     else { $self->_stop_wm }
-    return $self;
 }
 
 sub _stop_wm ($self) {
@@ -193,6 +259,7 @@ sub _stop_wm ($self) {
 sub _finish ($self, $status) {
     $self->_clear_startup;
     delete $self->{on_ready};
+    if (my $t = delete $self->{component_deadline}) { $t->cancel }
     if (my $timer = delete $self->{deadline}) { $timer->cancel }
     if (my $signal = delete $self->{signal}) { $signal->cancel }
     $self->{state} = 'stopped';
@@ -224,7 +291,8 @@ PXDE::Session - Start and supervise a PXDE desktop session
 =head1 DESCRIPTION
 
 This session manager starts the foreground window manager and an optional
-shared desktop service. It watches both processes until they exit. In X11 mode it checks for an existing window manager before launch
+shared desktop service, followed by configured desktop components.
+It watches these processes until they exit. In X11 mode it checks for an existing window manager before launch
 and waits for EWMH readiness. Use a private Xvfb display for X11 tests.
 
 Linux::Event watches the child and handles SIGINT and SIGTERM.
@@ -241,7 +309,9 @@ Make a session with its own event loop. No program is started yet.
 The optional C<on_ready> callback takes the session object. It runs once
 when the session enters running state. With a service configured, this
 happens only after the service responds to IPC and its X11 worker is ready.
-Without X11 or a service it runs inside start.
+Configured desktop components have been spawned at this point, but
+may not have opened their windows yet. Without X11 or a service the
+callback runs inside start.
 The config object is optional. See L<PXDE::Session::Config>.
 
 =head2 start
@@ -254,22 +324,23 @@ and leave the session stopped with status 1.
 
 Start the session if needed and run its loop until the child exits.
 Return the window manager's exit code, or 128 plus its signal number.
-Service failure or startup failure returns nonzero. A requested shutdown
+Service, component or startup failure returns nonzero. A requested shutdown
 returns 0 once the managed children have been collected.
 
 =head2 stop
 
-Ask the service (if enabled), then the window manager, to exit with SIGTERM. If it is still alive after the
-configured delay, send SIGKILL. Keep the loop running until the child
-exits. Calling stop again is safe. Calling it before start closes the
+Ask desktop components to stop first, then the service (if enabled),
+then the window manager. Each stage has a grace period before SIGKILL.
+The desktop components share one grace period. Keep the loop running
+until all managed children exit. Calling stop again is safe. Calling it before start closes the
 unused session without starting a child.
 
 =head2 state
 
 Return new, starting, running, stopping or stopped. In X11 mode,
 running means a window manager has passed the EWMH readiness check and,
-if enabled, the shared service is ready. Without X11 or a service it
-means the child was started.
+if enabled, the shared service is ready. All configured desktop
+components have been started. This does not prove their windows are ready.
 
 =head2 status
 
@@ -283,6 +354,10 @@ Return the managed child's PID, or undef when there is no child.
 
 Return the managed service PID, or undef if disabled or exited.
 
+=head2 component_pid($name)
+
+Return the PID of a named desktop component, or undef if it is not running.
+
 =head2 loop
 
 Return the session's Linux::Event loop. You may add timers or other
@@ -291,11 +366,12 @@ Use the session's stop method instead.
 
 =head1 LIMITS
 
-Only the direct child is managed. It must stay in the foreground.
+Only direct children are managed. They must stay in the foreground.
 The optional shared service starts after window manager readiness and
 stops before the window manager. Unexpected service exit ends the session.
-This checkpoint does not manage descendants, restart programs, start the
-panel, or install a display manager entry. The
+An unexpected exit of a configured desktop component ends the session.
+This checkpoint does not manage descendants, restart programs, or
+install a display manager entry. The
 X11 check is not an atomic lock against another manager starting at the
 same time. Never use a replacement command on an existing desktop.
 

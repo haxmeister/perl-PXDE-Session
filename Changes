@@ -8,3 +8,5 @@ Revision history for PXDE::Session
     - Run XFWM4 tests with a private D-Bus session for Xfconf.
     - Start the optional shared desktop service after window manager readiness.
     - Verify IPC ping and X11 worker readiness; stop the service before the manager.
+    - Start and supervise an ordered list of foreground desktop components.
+    - Stop components before the shared service and window manager.

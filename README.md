@@ -1,6 +1,6 @@
 # PXDE::Session
 
-Start and supervise a PXDE desktop session. This is the first development
+Start and supervise a PXDE desktop session. This is a development
 checkpoint, not a complete desktop session.
 
 Requires Linux, Perl 5.36 or newer, and Linux::Event 0.120 or newer.
@@ -56,9 +56,10 @@ disposable Xvfb server. X11 mode checks for an existing window manager before la
 
 ## Development status
 
-The session manages the foreground window manager and optional service. It returns that child's
-exit status unless shutdown was requested. It does not manage child
-descendants or restart failed programs yet. Panel startup, autostart, and display manager support are later milestones.
+The session manages the foreground window manager, optional service and
+configured desktop components. It does not manage child descendants or
+restart failed programs yet. Autostart and display manager support are
+later milestones.
 
 See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 
@@ -115,7 +116,7 @@ by default. It starts after the manager, and stops before the manager.
 The session waits for a successful ping and, in X11 mode, the first ready
 state of the service's desktop worker. Each startup stage has its own
 one-shot deadline. An unexpected service exit ends the session with an error.
-No panel or launcher is started yet.
+Desktop components start next, if configured.
 
 Run the service integration tests with:
 
@@ -123,3 +124,27 @@ Run the service integration tests with:
 
 These tests use a private runtime directory and headless service. The X11
 suite also tests the combined session when the service is installed.
+
+## Start the panel and other desktop components
+
+Install PXDE::Panel from its feature/service-integration branch if you
+want a graphical panel. Add a components list to the settings:
+
+    {
+      "x11": 1,
+      "window_manager": ["xfwm4"],
+      "service_command": ["pxde-service", "--icon-theme", "Tango"],
+      "components": [
+        {"name": "panel", "command": ["pxde-panel", "--service"]}
+      ]
+    }
+
+Each component has a unique name and a command argument list. The session
+starts them in list order after the window manager and optional service
+are ready. A component must stay in the foreground. Starting a process
+is not proof that its graphical window is ready. An unexpected exit or
+failed start shuts down the session for now; restart policies come later.
+On logout, components receive TERM in reverse list order and share one
+shutdown deadline. The service and then the window manager stop only
+after all components have been reaped. The session itself does not load
+RmlUi. Use the isolated Xvfb command above for manual graphical tests.
