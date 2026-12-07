@@ -4,3 +4,4 @@ Revision history for PXDE::Session
     - Add session configuration and lifecycle.
     - Use Linux::Event for direct child supervision and shutdown.
     - Add a safe configuration-check mode and mock process tests.
+    - Add opt-in X11 window manager preflight and event-driven readiness.

@@ -33,7 +33,8 @@ Example settings:
     }
 
 The command is a list of arguments, not a shell command. The timeout
-is in seconds and must be between 0.01 and 60.
+is in seconds and must be between 0.01 and 60. The other settings are
+x11 (default 0) and startup_timeout (default 10 seconds).
 
 ## Safe lifecycle test
 
@@ -50,8 +51,7 @@ using the child's pidfd. No periodic checks are needed.
 
 In this development version --run requires an explicit config file.
 Do not run XFWM4 on your current display. Real X11 tests will use a
-disposable Xvfb server. The session does not yet check whether another
-window manager owns the display.
+disposable Xvfb server. X11 mode checks for an existing window manager before launch.
 
 ## Development status
 
@@ -65,3 +65,24 @@ See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 ## License
 
 MIT. Copyright 2026 Joshua S. Day.
+
+## Test a real window manager
+
+Install PXDE::XCB 0.001 or newer, Xvfb, and xfwm4. The native binding
+is only needed when x11 is enabled. The X11 tests create their own Xvfb
+server; they never use DISPLAY from your desktop.
+
+    PXDE_SESSION_REQUIRE_X11=1 make test
+
+To start the manager manually, use a private display only:
+
+    config=$(mktemp)
+    printf '%s\n' '{"x11":1,"window_manager":["xfwm4","--compositor=off"],"startup_timeout":10}' > "$config"
+    xvfb-run -a perl -Mblib bin/pxde-session --config "$config" --run
+    rm -f "$config"
+
+Press Ctrl+C to stop. X11 mode is opt-in for now. It refuses to start
+if another client already holds the window manager redirect mask.
+It waits for the root and child EWMH support properties to agree and
+for the root redirect mask to be set. A failed start ends with a nonzero
+status. No recurring timer checks X11. Never use --replace on a live desktop.

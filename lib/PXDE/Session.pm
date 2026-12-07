@@ -2,7 +2,7 @@ package PXDE::Session;
 use v5.36;
 use Carp qw(croak);
 use POSIX qw(SIGTERM SIGKILL SIGINT);
-use Scalar::Util qw(blessed);
+use Scalar::Util qw(blessed weaken);
 use Linux::Event 0.120;
 use Linux::Event::Loop;
 use Linux::Event::Kernel::Process;
@@ -16,9 +16,11 @@ sub new ($class, %option) {
     my $config = delete($option{config}) // PXDE::Session::Config->new;
     croak 'config must be a PXDE::Session::Config object'
         unless blessed($config) && $config->isa('PXDE::Session::Config');
+    my $ready = delete($option{on_ready}) // sub ($session) {};
+    croak 'on_ready must be a code reference' unless ref($ready) eq 'CODE';
     croak 'Unknown option: ' . join(', ', sort keys %option) if %option;
     return bless {
-        config => $config, state => 'new', status => undef,
+        config => $config, on_ready => $ready, state => 'new', status => undef,
         loop => Linux::Event::Loop->new,
     }, $class;
 }
@@ -36,6 +38,24 @@ sub start ($self) {
             loop => $self->{loop}, signals => [SIGINT, SIGTERM],
             on_signal => sub ($watch, $number, $count) { $self->stop },
         );
+        if ($self->{config}->x11) {
+            die "DISPLAY is required for X11 mode\n" unless length($ENV{DISPLAY} // '');
+            require PXDE::Session::WMReady;
+            my $weak = $self;
+            weaken($weak);
+            $self->{wm_ready} = PXDE::Session::WMReady->new(
+                loop => $self->{loop},
+                on_ready => sub { $weak->_ready if $weak },
+                on_error => sub ($message) { $weak->_startup_failed($message) if $weak },
+            );
+            $self->{startup_deadline} = Linux::Event::Kernel::Timer->new(
+                loop => $self->{loop}, after => $self->{config}->startup_timeout,
+                on_timer => sub ($timer) {
+                    delete $self->{startup_deadline};
+                    $self->_startup_failed("Window manager readiness timed out\n");
+                },
+            );
+        }
         $self->{child} = Linux::Event::Kernel::Process->spawn(
             loop => $self->{loop},
             command => $self->{config}->window_manager,
@@ -44,13 +64,16 @@ sub start ($self) {
                 my $code = $process->exit_code;
                 my $sig = $process->term_signal;
                 my $requested = $self->{state} eq 'stopping';
-                my $status = $requested ? 0
+                my $status = $requested ? ($self->{failure} // 0)
                     : defined($code) ? $code : defined($sig) ? 128 + $sig : 1;
+                if (!$requested && $self->{state} eq 'starting' && !$status) {
+                    $status = 1;
+                }
                 delete $self->{child};
                 $self->_finish($status);
             },
         );
-        $self->{state} = 'running';
+        $self->_ready unless $self->{config}->x11;
         1;
     };
     if (!$ok) {
@@ -59,6 +82,25 @@ sub start ($self) {
         die $error;
     }
     return $self;
+}
+
+sub _clear_startup ($self) {
+    if (my $timer = delete $self->{startup_deadline}) { $timer->cancel }
+    if (my $monitor = delete $self->{wm_ready}) { $monitor->close }
+}
+
+sub _startup_failed ($self, $message) {
+    warn $message;
+    $self->{failure} = 1;
+    $self->stop;
+}
+
+sub _ready ($self) {
+    return unless $self->{state} eq 'starting';
+    $self->_clear_startup;
+    $self->{state} = 'running';
+    my $ok = eval { $self->{on_ready}->($self); 1 };
+    $self->_startup_failed($@) unless $ok;
 }
 
 sub run ($self) {
@@ -86,6 +128,7 @@ sub stop ($self) {
         return $self;
     }
     $self->{state} = 'stopping';
+    $self->_clear_startup;
     $self->_send(SIGTERM);
     $self->{deadline} = Linux::Event::Kernel::Timer->new(
         loop => $self->{loop}, after => $self->{config}->shutdown_timeout,
@@ -98,6 +141,8 @@ sub stop ($self) {
 }
 
 sub _finish ($self, $status) {
+    $self->_clear_startup;
+    delete $self->{on_ready};
     if (my $timer = delete $self->{deadline}) { $timer->cancel }
     if (my $signal = delete $self->{signal}) { $signal->cancel }
     $self->{state} = 'stopped';
@@ -128,9 +173,9 @@ PXDE::Session - Start and supervise a PXDE desktop session
 
 =head1 DESCRIPTION
 
-This is the first part of the PXDE session manager. It starts one
-foreground program and waits for it to exit. The planned default is
-XFWM4. Use a mock program for now, not your running desktop.
+This session manager starts one foreground program and waits for it to
+exit. In X11 mode it checks for an existing window manager before launch
+and waits for EWMH readiness. Use a private Xvfb display for X11 tests.
 
 Linux::Event watches the child and handles SIGINT and SIGTERM.
 There is no polling loop, extra thread, GTK, GLib or RmlUi.
@@ -142,6 +187,9 @@ Its standard input is connected to /dev/null.
 =head2 new(config => $config)
 
 Make a session with its own event loop. No program is started yet.
+The optional C<on_ready> callback takes the session object. It runs once
+when the session enters running state. In mock mode it runs inside start;
+in X11 mode it runs from the event loop.
 The config object is optional. See L<PXDE::Session::Config>.
 
 =head2 start
@@ -165,8 +213,9 @@ unused session without starting a child.
 
 =head2 state
 
-Return new, starting, running, stopping or stopped. Running means the
-child was started, not that it is ready to serve an X11 desktop.
+Return new, starting, running, stopping or stopped. In X11 mode,
+running means a window manager has passed the EWMH readiness check.
+In mock mode it means the child was started.
 
 =head2 status
 
@@ -185,9 +234,10 @@ Use the session's stop method instead.
 =head1 LIMITS
 
 Only the direct child is managed. It must stay in the foreground.
-This checkpoint does not check X11 ownership or readiness, manage
-descendants, restart programs, start the shared service or panel,
-or install a display manager entry.
+This checkpoint does not manage descendants, restart programs, start
+the shared service or panel, or install a display manager entry. The
+X11 check is not an atomic lock against another manager starting at the
+same time. Never use a replacement command on an existing desktop.
 
 =head1 LICENSE
 

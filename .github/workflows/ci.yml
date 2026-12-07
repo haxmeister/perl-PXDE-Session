@@ -19,14 +19,16 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libssl-dev
+          sudo apt-get install --yes libssl-dev libxcb1 xvfb xfwm4
       - name: Install Linux::Event
         run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
+      - name: Install PXDE::XCB
+        run: cpanm --notest https://github.com/haxmeister/perl-PXDE-XCB.git
       - name: Build and test
         run: |
           perl Makefile.PL
           make
-          timeout 90s make test
+          PXDE_SESSION_REQUIRE_X11=1 timeout 90s make test
       - name: Check distribution
         run: |
           make distcheck
@@ -37,4 +39,4 @@ jobs:
           cd dist-test/PXDE-Session-0.001
           perl Makefile.PL
           make
-          timeout 90s make test
+          PXDE_SESSION_REQUIRE_X11=1 timeout 90s make test

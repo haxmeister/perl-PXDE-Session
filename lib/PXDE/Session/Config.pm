@@ -21,11 +21,13 @@ sub new ($class, %option) {
     my %config = (
         window_manager => ['xfwm4'],
         shutdown_timeout => 5,
+        startup_timeout => 10,
+        x11 => 0,
         %option,
     );
     croak 'Unknown setting: ' . join(', ', sort grep {
-        $_ ne 'window_manager' && $_ ne 'shutdown_timeout'
-    } keys %config) if keys(%config) != 2;
+        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11'
+    } keys %config) if keys(%config) != 4;
     my $cmd = $config{window_manager};
     croak 'window_manager must be a nonempty array of command arguments'
         unless ref($cmd) eq 'ARRAY' && @$cmd;
@@ -44,7 +46,17 @@ sub new ($class, %option) {
         unless defined($timeout) && !ref($timeout)
             && $timeout =~ /\A\d+(?:\.\d+)?\z/
             && $timeout >= 0.01 && $timeout <= 60;
-    return bless { window_manager => \@cmd, shutdown_timeout => 0 + $timeout }, $class;
+    my $startup = $config{startup_timeout};
+    croak 'startup_timeout must be a number from 0.01 to 60 seconds'
+        unless defined($startup) && !ref($startup)
+            && $startup =~ /\A\d+(?:\.\d+)?\z/
+            && $startup >= 0.01 && $startup <= 60;
+    my $x11 = $config{x11};
+    $x11 = $x11 ? 1 : 0 if JSON::PP::is_bool($x11);
+    croak 'x11 must be true, false, 1 or 0'
+        unless defined($x11) && !ref($x11) && $x11 =~ /\A[01]\z/;
+    return bless { window_manager => \@cmd, shutdown_timeout => 0 + $timeout,
+        startup_timeout => 0 + $startup, x11 => 0 + $x11 }, $class;
 }
 
 sub load ($class, $path) {
@@ -66,9 +78,12 @@ sub load ($class, $path) {
 
 sub window_manager ($self) { return [@{$self->{window_manager}}] }
 sub shutdown_timeout ($self) { return $self->{shutdown_timeout} }
+sub startup_timeout ($self) { return $self->{startup_timeout} }
+sub x11 ($self) { return $self->{x11} }
 sub as_hash ($self) {
     return { window_manager => $self->window_manager,
-             shutdown_timeout => $self->shutdown_timeout };
+             shutdown_timeout => $self->shutdown_timeout, startup_timeout => $self->startup_timeout,
+             x11 => $self->x11 };
 }
 
 1;
@@ -105,6 +120,10 @@ Arguments must fit in byte strings. The command name cannot be empty.
 C<shutdown_timeout> is the time in seconds to wait after asking a
 child to stop. It defaults to 5 and must be between 0.01 and 60.
 
+C<x11> defaults to 0 for mock process tests. Set it to 1 for an X11
+session. C<startup_timeout> defaults to 10 seconds and must be between
+0.01 and 60. It limits the wait for the window manager to become ready.
+
 =head2 load($path)
 
 Read settings from the given file. Missing files and bad JSON are errors.
@@ -122,6 +141,14 @@ Return a copy of the command argument list.
 =head2 shutdown_timeout
 
 Return the shutdown delay in seconds.
+
+=head2 x11
+
+Return whether X11 readiness checks are enabled.
+
+=head2 startup_timeout
+
+Return the startup deadline in seconds.
 
 =head2 as_hash
 
