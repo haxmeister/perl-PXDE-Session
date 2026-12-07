@@ -51,7 +51,7 @@ Press Ctrl+C to stop the mock. The session sends TERM and waits for its
 exit event. If the child does not exit in time, the session sends KILL
 using the child's pidfd. No periodic checks are needed.
 
-In this development version --run requires an explicit config file.
+The development command --run requires an explicit config file.
 Do not run XFWM4 on your current display. Real X11 tests will use a
 disposable Xvfb server. X11 mode checks for an existing window manager before launch.
 
@@ -60,7 +60,7 @@ disposable Xvfb server. X11 mode checks for an existing window manager before la
 The session manages the foreground window manager, optional service and
 configured desktop components and optional autostart apps. It can restart
 configured components within a fixed limit. It does not manage child
-descendants. Display manager support is a later milestone.
+descendants. A display manager entry is provided for manual installation.
 
 See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 
@@ -222,3 +222,42 @@ Only one control-enabled session can use a runtime directory at a time.
 Use a separate private XDG_RUNTIME_DIR for tests and never use root.
 Programs launched elsewhere or detached descendants are not managed by
 this logout command. It does not ask applications to save documents.
+
+## Add PXDE to the login screen
+
+The source package includes share/xsessions/pxde.desktop. This is an X11
+session entry, not a normal app launcher. Install the PXDE modules and
+executables first, along with XFWM4. Check the login defaults without
+starting any program:
+
+    pxde-session --session --check
+
+The login mode starts XFWM4, the shared service, the panel (with up to
+three restarts), and XDG autostart. It enables logout control. A settings
+file at ~/.config/pxde/session.json, or under XDG_CONFIG_HOME, overrides
+these defaults. See examples/session.json. X11 must remain enabled.
+
+The login mode sets XDG_CURRENT_DESKTOP=PXDE, XDG_SESSION_DESKTOP=pxde,
+DESKTOP_SESSION=pxde and XDG_SESSION_TYPE=x11 for its children. It keeps
+the display, X authority and D-Bus settings supplied by the login manager.
+It requires a private XDG_RUNTIME_DIR from the login system.
+
+Do not install the entry until you have tested PXDE on a private Xvfb
+server. When ready, copy share/xsessions/pxde.desktop to the X11 session
+folder used by your display manager (often /usr/share/xsessions). This
+requires administrator permission on most systems. No ordinary make
+install step changes that folder or selects PXDE as the default.
+
+The login manager must be able to find the installed pxde-session,
+pxde-service and pxde-panel programs and their Perl modules. If you use
+Perlbrew or another private Perl install, the login environment may not
+have your shell's PATH. Adjust Exec and TryExec to the absolute installed
+session executable and arrange the required PATH or use absolute paths
+in your settings. Check that the installed executable uses the correct
+Perl interpreter. Do not run the session itself as root.
+
+After installation, select PXDE from the login screen's session menu.
+Log out with pxde-session --logout. Keep your existing desktop entry so
+you can select it again. Remove only the PXDE entry to undo installation.
+This has been designed for X11 login managers; actual login-screen
+compatibility still needs testing. It is not a Wayland session.

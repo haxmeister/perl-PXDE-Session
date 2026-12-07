@@ -107,7 +107,17 @@ sub _command ($cmd, $name) {
     return \@copy;
 }
 
-sub load ($class, $path) {
+sub desktop_defaults ($class) {
+    return (
+        x11 => 1, window_manager => ['xfwm4'],
+        service_command => ['pxde-service'],
+        components => [{ name => 'panel', command => ['pxde-panel', '--service'],
+            restart_limit => 3, restart_delay => 1 }],
+        autostart => 1, startup_timeout => 20,
+    );
+}
+
+sub load ($class, $path, %defaults) {
     open my $fh, '<:raw', $path or croak "Cannot open $path: $!";
     my $bytes = '';
     while (1) {
@@ -121,7 +131,7 @@ sub load ($class, $path) {
     my $data = eval { JSON::PP->new->utf8->decode($bytes) };
     croak "Invalid JSON in $path: $@" if $@;
     croak "Configuration in $path must be a JSON object" unless ref($data) eq 'HASH';
-    return $class->new(%$data);
+    return $class->new(%defaults, %$data);
 }
 
 sub window_manager ($self) { return [@{$self->{window_manager}}] }
@@ -208,10 +218,17 @@ C<autostart> defaults to 0. Set it to 1 to run desktop files from the
 XDG autostart folders. C<autostart_terminal> is the command prefix for
 entries that need a terminal. It defaults to C<['xterm', '-e']>.
 
-=head2 load($path)
+=head2 desktop_defaults
+
+Return the settings for a normal PXDE X11 login: XFWM4, the shared
+service, the panel with up to three restarts, and XDG autostart. These
+settings are used by C<pxde-session --session>, not by C<new> alone.
+
+=head2 load($path, %defaults)
 
 Read settings from the given file. Missing files and bad JSON are errors.
-Missing settings use their defaults.
+File settings override any supplied defaults. Other missing settings use
+the built-in defaults.
 
 =head2 default_path
 

@@ -46,8 +46,8 @@ unlink $socket or die $!;
 my $pid = fork;
 die "fork: $!" unless defined $pid;
 if (!$pid) {
-    exec $^X, '-Ilib', 'bin/pxde-session', '--config', $config, '--run', '--control';
-    POSIX::_exit(127);
+    exec $^X, '-Ilib', 'bin/pxde-session', '--config', $config, '--run', '--control'
+        or POSIX::_exit(127);
 }
 END { if ($pid) { kill 'KILL', $pid; waitpid $pid, 0 } }
 my $until = time + 5;

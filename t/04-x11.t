@@ -4,6 +4,9 @@ use File::Temp qw(tempdir);
 use PXDE::Session;
 use PXDE::Session::Config;
 use Linux::Event::Kernel::Timer;
+use Linux::Event::Kernel::Process;
+use Linux::Event::Loop;
+use JSON::PP ();
 use lib 't';
 use PXDESessionTestDisplay;
 use PXDESessionTestBus;
@@ -156,6 +159,51 @@ SKIP: {
     is($s->service_pid, undef, 'graphical service reaped');
     is($s->child_pid, undef, 'graphical window manager reaped');
     $x->close;
+}
+SKIP: {
+    skip 'Login control requires a normal user', 6 if !$< || !$> || $< != $>;
+    my $config = "$home/login.json";
+    my $marker = "$home/login-environment";
+    open my $fh, '>', $config or die $!;
+    print {$fh} JSON::PP->new->encode({
+        window_manager => [$wm, '--compositor=off'],
+        service_command => undef, autostart => 0,
+        components => [{name => 'probe', command => [$^X, '-e', q{
+            open my $f, '>', $ARGV[0] or die $!;
+            print {$f} join('|', @ENV{qw(XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION XDG_SESSION_TYPE)});
+            close $f or die $!;
+            sleep 60;
+        }, $marker]}], shutdown_timeout => 1,
+    });
+    close $fh or die $!;
+    my $loop = Linux::Event::Loop->new;
+    my $status;
+    my $p = Linux::Event::Kernel::Process->spawn(loop => $loop,
+        command => [$^X, '-Ilib', 'bin/pxde-session', '--session', '--config', $config],
+        on_exit => sub ($child) { $status = $child->exit_code; $loop->stop });
+    my $requested = 0;
+    my $watch = Linux::Event::Kernel::Timer->new(loop => $loop, every => 0.05,
+        on_timer => sub ($t) {
+            return unless -e $marker && -S "$ENV{XDG_RUNTIME_DIR}/pxde-session.sock";
+            $t->cancel;
+            $requested = eval { require PXDE::Session::Control; PXDE::Session::Control->logout; 1 } // 0;
+        });
+    my $guard = Linux::Event::Kernel::Timer->new(loop => $loop, after => 30,
+        on_timer => sub ($t) { $p->signal(15) });
+    $loop->run;
+    $watch->cancel;
+    $guard->cancel;
+    ok($requested, 'display manager mode accepted logout');
+    is($status, 0, 'display manager mode exited cleanly');
+    my $env;
+    if (open my $read, '<', $marker) { local $/; $env = <$read>; close $read }
+    is($env, 'PXDE|pxde|pxde|x11', 'desktop identity reaches managed components');
+    ok(!-e "$ENV{XDG_RUNTIME_DIR}/pxde-session.sock", 'login socket removed');
+    my $x = PXDE::XCB->new;
+    my $attr = $x->get_window_attributes($x->screen->{root});
+    ok(!($attr->{all_event_masks} & (1 << 20)), 'window manager released redirect mask');
+    $x->close;
+    ok(-f "$ENV{XDG_RUNTIME_DIR}/pxde-session.sock.lock", 'login lock retained');
 }
 $bus->stop;
 $display->stop;
