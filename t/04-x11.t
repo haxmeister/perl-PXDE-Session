@@ -39,10 +39,12 @@ delete $ENV{SESSION_MANAGER};
 local $ENV{XAUTHORITY};
 delete $ENV{XAUTHORITY};
 # Xfconf needs a working bus, but must never use the live desktop bus.
-my $bus = PXDESessionTestBus->start;
-local $ENV{DBUS_SESSION_BUS_ADDRESS} = $bus->address;
 my $display = PXDESessionTestDisplay->start;
 local $ENV{DISPLAY} = $display->display;
+local $ENV{WAYLAND_DISPLAY};
+delete $ENV{WAYLAND_DISPLAY};
+my $bus = PXDESessionTestBus->start;
+local $ENV{DBUS_SESSION_BUS_ADDRESS} = $bus->address;
 
 sub config ($cmd, $timeout = 10) {
     PXDE::Session::Config->new(x11 => 1, window_manager => $cmd,
@@ -76,6 +78,6 @@ is($s->state, 'starting', 'wait for X11 readiness');
 is($s->run, 0, 'real XFWM4 shutdown');
 is($ready, 1, 'ready called exactly once');
 is($s->child_pid, undef, 'real manager reaped');
-$display->stop;
 $bus->stop;
+$display->stop;
 done_testing;
