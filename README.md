@@ -202,3 +202,23 @@ If the limit runs out, or the first launch fails, the session shuts down
 with an error. Logout cancels all pending restarts. The window manager and
 shared service remain critical and are not restarted. Autostart apps are
 not restarted either. This avoids endless crash loops.
+
+## Request logout
+
+Start the session with `--control` to allow a logout request from another
+program in the same private XDG_RUNTIME_DIR:
+
+    pxde-session --config /path/to/session.json --run --control
+    # From a terminal in that session:
+    pxde-session --logout
+
+This sends one local request to the session manager. It does not require
+PXDE::Service or a panel. A successful command means the request was sent,
+not that logout has finished. The session cancels pending restarts, stops
+its direct autostart and component children, then stops the service and
+window manager. SIGINT and SIGTERM still request the same shutdown.
+The socket is removed when the session ends; a private lock file remains.
+Only one control-enabled session can use a runtime directory at a time.
+Use a separate private XDG_RUNTIME_DIR for tests and never use root.
+Programs launched elsewhere or detached descendants are not managed by
+this logout command. It does not ask applications to save documents.

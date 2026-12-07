@@ -16,3 +16,4 @@ Revision history for PXDE::Session
     - Add opt-in XDG login autostart, including user overrides and desktop filters.
     - Supervise autostart children without treating normal application exits as failures.
     - Add per-component restart limits and delays, with cancellation on logout.
+    - Add opt-in private local logout endpoint and CLI logout request.

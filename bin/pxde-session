@@ -5,18 +5,26 @@ use JSON::PP ();
 use PXDE::Session;
 use PXDE::Session::Config;
 
-my ($path, $run, $help, $version, $check);
+my ($path, $run, $help, $version, $check, $control, $logout);
 GetOptions('config=s' => \$path, 'run' => \$run, 'check' => \$check,
-    'help' => \$help, 'version' => \$version) or exit 2;
-if (@ARGV || ($run && $check)) { die "Invalid arguments; use --help\n" }
+    'help' => \$help, 'version' => \$version, 'control' => \$control, 'logout' => \$logout) or exit 2;
+if (@ARGV || ($run && $check) || ($control && !$run)
+    || ($logout && ($run || $check || $control || defined($path) || $help || $version))) { die "Invalid arguments; use --help\n" }
 if ($help) {
-    print "Usage: pxde-session [--config FILE] [--check | --run]\n",
-          "       pxde-session --help | --version\n",
+    print "Usage: pxde-session [--config FILE] [--check | --run [--control]]\n",
+          "       pxde-session --logout | --help | --version\n",
+          "--control enables logout in the private XDG runtime directory.\n",
           "Default: check and print settings without starting programs.\n",
           "--run is experimental; use only mock programs or a private X display.\n";
     exit 0;
 }
 if ($version) { say "PXDE::Session $PXDE::Session::VERSION"; exit 0 }
+if ($logout) {
+    my $ok = eval { require PXDE::Session::Control; PXDE::Session::Control->logout; 1 };
+    if (!$ok) { warn $@; exit 1 }
+    say "Logout requested";
+    exit 0;
+}
 my $config = eval {
     if (defined $path) { PXDE::Session::Config->load($path) }
     else {
@@ -34,6 +42,17 @@ if (!defined $path) {
     warn "--run requires an explicit --config FILE in this development version\n";
     exit 2;
 }
-my $status = eval { PXDE::Session->new(config => $config)->run };
+my $status = eval {
+    my $session = PXDE::Session->new(config => $config);
+    my $endpoint;
+    if ($control) {
+        require PXDE::Session::Control;
+        $endpoint = PXDE::Session::Control->new(loop => $session->loop,
+            on_logout => sub { $session->stop });
+    }
+    my $result = $session->run;
+    $endpoint->close if $endpoint;
+    $result;
+};
 if ($@) { warn $@; exit 1 }
 exit $status;

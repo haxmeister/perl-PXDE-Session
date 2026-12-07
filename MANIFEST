@@ -22,3 +22,5 @@ t/06-components.t
 lib/PXDE/Session/Autostart.pm
 t/07-autostart.t
 t/08-recovery.t
+lib/PXDE/Session/Control.pm
+t/09-logout.t
