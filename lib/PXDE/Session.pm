@@ -21,7 +21,7 @@ sub new ($class, %option) {
     croak 'Unknown option: ' . join(', ', sort keys %option) if %option;
     return bless {
         config => $config, on_ready => $ready, state => 'new', status => undef,
-        loop => Linux::Event::Loop->new, components => {}, component_order => [],
+        loop => Linux::Event::Loop->new, components => {}, component_order => [], autostart => {}, autostart_order => [],
     }, $class;
 }
 
@@ -34,6 +34,10 @@ sub service_pid ($self) { return $self->{service} ? $self->{service}->pid : unde
 
 sub component_pid ($self, $name) {
     return $self->{components}{$name} ? $self->{components}{$name}->pid : undef;
+}
+
+sub autostart_pid ($self, $id) {
+    return $self->{autostart}{$id} ? $self->{autostart}{$id}->pid : undef;
 }
 
 sub start ($self) {
@@ -76,7 +80,7 @@ sub start ($self) {
                     $status = 1;
                 }
                 delete $self->{child};
-                if ($self->{service} || keys %{$self->{components}}) {
+                if ($self->{service} || keys %{$self->{components}} || keys %{$self->{autostart}}) {
                     $self->{failure} = $status || (!$requested ? 1 : 0);
                     if ($self->{state} eq 'stopping') { $self->_advance_shutdown }
                     else { $self->stop }
@@ -159,6 +163,39 @@ sub _start_components ($self) {
         };
         return $self->_startup_failed("Cannot start component $name: $@") unless $ok;
     }
+    $self->_start_autostart;
+}
+
+sub _start_autostart ($self) {
+    return unless $self->{state} eq 'starting';
+    return $self->_ready unless $self->{config}->autostart;
+    my @entries;
+    my $ok = eval {
+        require PXDE::Session::Autostart;
+        @entries = PXDE::Session::Autostart->entries;
+        1;
+    };
+    return $self->_startup_failed("Cannot load autostart: $@") unless $ok;
+    my $weak = $self;
+    weaken($weak);
+    for my $item (@entries) {
+        my ($id, $entry) = @$item;
+        my $started = eval {
+            $self->{autostart}{$id} = PXDE::Session::Autostart->spawn(
+                $entry, loop => $self->{loop},
+                terminal => $self->{config}->autostart_terminal,
+                on_exit => sub ($p) {
+                    return unless $weak;
+                    delete $weak->{autostart}{$id};
+                    if ($weak->{state} eq 'stopping') { $weak->_advance_shutdown }
+                    elsif (($p->exit_code // 1) != 0) { warn "Autostart $id exited with an error\n" }
+                },
+            );
+            push @{$self->{autostart_order}}, $id;
+            1;
+        };
+        warn "Cannot start autostart $id: $@" unless $started;
+    }
     $self->_ready;
 }
 
@@ -212,14 +249,22 @@ sub stop ($self) {
     return $self;
 }
 
+sub _shutdown_processes ($self) {
+    return (
+        (map { [$_, $self->{autostart}{$_}] } reverse @{$self->{autostart_order}}),
+        (map { [$_, $self->{components}{$_}] } reverse @{$self->{component_order}}),
+    );
+}
+
 sub _advance_shutdown ($self) {
     # Give all remaining desktop components a common grace period.
     # Do not stop the service while any of them is still running.
-    if (keys %{$self->{components}}) {
+    if (keys %{$self->{components}} || keys %{$self->{autostart}}) {
         return if $self->{component_shutdown};
         $self->{component_shutdown} = 1;
-        for my $name (reverse @{$self->{component_order}}) {
-            my $p = $self->{components}{$name} or next;
+        for my $item ($self->_shutdown_processes) {
+            my ($name, $p) = @$item;
+            next unless $p;
             eval { $p->signal(SIGTERM); 1 } or warn "Could not stop $name: $@";
         }
         my $weak = $self;
@@ -229,8 +274,9 @@ sub _advance_shutdown ($self) {
             on_timer => sub ($t) {
                 return unless $weak;
                 delete $weak->{component_deadline};
-                for my $name (reverse @{$weak->{component_order}}) {
-                    my $p = $weak->{components}{$name} or next;
+                for my $item ($weak->_shutdown_processes) {
+                    my ($name, $p) = @$item;
+                    next unless $p;
                     eval { $p->signal(SIGKILL); 1 } or warn "Could not kill $name: $@";
                 }
             },
@@ -309,7 +355,8 @@ Make a session with its own event loop. No program is started yet.
 The optional C<on_ready> callback takes the session object. It runs once
 when the session enters running state. With a service configured, this
 happens only after the service responds to IPC and its X11 worker is ready.
-Configured desktop components have been spawned at this point, but
+Configured desktop components and enabled autostart apps have been
+spawned at this point, but
 may not have opened their windows yet. Without X11 or a service the
 callback runs inside start.
 The config object is optional. See L<PXDE::Session::Config>.
@@ -329,7 +376,7 @@ returns 0 once the managed children have been collected.
 
 =head2 stop
 
-Ask desktop components to stop first, then the service (if enabled),
+Ask autostart apps and desktop components to stop first, then the service (if enabled),
 then the window manager. Each stage has a grace period before SIGKILL.
 The desktop components share one grace period. Keep the loop running
 until all managed children exit. Calling stop again is safe. Calling it before start closes the
@@ -358,6 +405,11 @@ Return the managed service PID, or undef if disabled or exited.
 
 Return the PID of a named desktop component, or undef if it is not running.
 
+=head2 autostart_pid($id)
+
+Return the PID of a running autostart app by its desktop filename,
+or undef if it is not running.
+
 =head2 loop
 
 Return the session's Linux::Event loop. You may add timers or other
@@ -370,6 +422,8 @@ Only direct children are managed. They must stay in the foreground.
 The optional shared service starts after window manager readiness and
 stops before the window manager. Unexpected service exit ends the session.
 An unexpected exit of a configured desktop component ends the session.
+Autostart apps are optional: an app exit or failed launch does not end
+the session. Live direct autostart children are stopped at logout.
 This checkpoint does not manage descendants, restart programs, or
 install a display manager entry. The
 X11 check is not an atomic lock against another manager starting at the

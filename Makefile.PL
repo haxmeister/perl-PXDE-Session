@@ -13,8 +13,8 @@ WriteMakefile(
     EXE_FILES => ['bin/pxde-session'],
     META_MERGE => {
         'meta-spec' => { version => 2 },
-        no_index => { package => ['PXDE::Session::WMReady', 'PXDE::Session::ServiceReady'] },
-        prereqs => { runtime => { recommends => { 'PXDE::XCB' => '0.001', 'PXDE::Service' => '0.001' } } },
+        no_index => { package => ['PXDE::Session::WMReady', 'PXDE::Session::ServiceReady', 'PXDE::Session::Autostart'] },
+        prereqs => { runtime => { recommends => { 'PXDE::XCB' => '0.001', 'PXDE::Service' => '0.001', 'PXDE::DesktopEntry' => '0.001' } } },
         resources => {
             repository => { type => 'git', url => 'https://github.com/haxmeister/perl-PXDE-Session.git', web => 'https://github.com/haxmeister/perl-PXDE-Session' },
             bugtracker => { web => 'https://github.com/haxmeister/perl-PXDE-Session/issues' },

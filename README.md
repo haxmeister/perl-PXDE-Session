@@ -59,8 +59,7 @@ disposable Xvfb server. X11 mode checks for an existing window manager before la
 
 The session manages the foreground window manager, optional service and
 configured desktop components. It does not manage child descendants or
-restart failed programs yet. Autostart and display manager support are
-later milestones.
+restart failed programs yet. Display manager support is a later milestone.
 
 See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 
@@ -160,3 +159,27 @@ The graphical test waits for a real mapped dock window on the private
 Xvfb display, then stops the panel, service and window manager. The
 ordinary CI suite runs mock component and real service lifecycle tests
 without requiring graphical libraries.
+
+## Start apps automatically at login
+
+Set `"autostart": 1` in the session settings to enable this feature.
+It is off by default so development tests never start your usual login apps.
+Install PXDE::DesktopEntry 0.001 or newer first.
+
+The session reads `autostart` folders under XDG_CONFIG_HOME (or ~/.config)
+and XDG_CONFIG_DIRS (or /etc/xdg). The first file with each filename wins.
+A user file with Hidden=true disables the matching system file. OnlyShowIn,
+NotShowIn and TryExec are checked for PXDE. NoDisplay does not stop autostart.
+Apps start once, after the configured desktop components. A failed app or
+normal app exit does not stop the session. A live direct child receives TERM
+at logout and KILL after the shared component shutdown deadline if needed.
+Apps that fork into the background are not tracked after their parent exits.
+
+Terminal apps use `autostart_terminal`, a list such as
+`["xfce4-terminal", "--disable-server", "--execute"]`. The default is
+`["xterm", "-e"]`. The desktop file's Path sets its working folder.
+Programs receive XDG_CURRENT_DESKTOP=PXDE and use Exec (including as a
+fallback for D-Bus activation). Vendor-specific conditions and delays,
+removable-media autorun, and D-Bus activation itself are not implemented.
+For safe tests, set both XDG_CONFIG_HOME and XDG_CONFIG_DIRS to private
+folders, not the folders used by your live desktop.

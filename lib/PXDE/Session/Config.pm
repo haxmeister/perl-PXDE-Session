@@ -25,11 +25,13 @@ sub new ($class, %option) {
         x11 => 0,
         service_command => undef,
         components => [],
+        autostart => 0,
+        autostart_terminal => ['xterm', '-e'],
         %option,
     );
     croak 'Unknown setting: ' . join(', ', sort grep {
-        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11' && $_ ne 'service_command' && $_ ne 'components'
-    } keys %config) if keys(%config) != 6;
+        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11' && $_ ne 'service_command' && $_ ne 'components' && $_ ne 'autostart' && $_ ne 'autostart_terminal'
+    } keys %config) if keys(%config) != 8;
     my $cmd = _command($config{window_manager}, 'window_manager');
     my $service = defined($config{service_command})
         ? _command($config{service_command}, 'service_command') : undef;
@@ -64,9 +66,15 @@ sub new ($class, %option) {
     $x11 = $x11 ? 1 : 0 if JSON::PP::is_bool($x11);
     croak 'x11 must be true, false, 1 or 0'
         unless defined($x11) && !ref($x11) && $x11 =~ /\A[01]\z/;
+    my $autostart = $config{autostart};
+    $autostart = $autostart ? 1 : 0 if JSON::PP::is_bool($autostart);
+    croak 'autostart must be true, false, 1 or 0'
+        unless defined($autostart) && !ref($autostart) && $autostart =~ /\A[01]\z/;
+    my $terminal = _command($config{autostart_terminal}, 'autostart_terminal');
     return bless { window_manager => \@cmd, shutdown_timeout => 0 + $timeout,
         startup_timeout => 0 + $startup, x11 => 0 + $x11,
-        service_command => $service, components => \@components }, $class;
+        service_command => $service, components => \@components, autostart => 0 + $autostart,
+        autostart_terminal => $terminal }, $class;
 }
 
 sub _command ($cmd, $name) {
@@ -111,10 +119,13 @@ sub service_command ($self) {
 sub components ($self) {
     return [map { { name => $_->{name}, command => [@{$_->{command}}] } } @{$self->{components}}];
 }
+sub autostart ($self) { $self->{autostart} }
+sub autostart_terminal ($self) { [@{$self->{autostart_terminal}}] }
 sub as_hash ($self) {
     return { window_manager => $self->window_manager,
              shutdown_timeout => $self->shutdown_timeout, startup_timeout => $self->startup_timeout,
-             x11 => $self->x11, service_command => $self->service_command, components => $self->components };
+             x11 => $self->x11, service_command => $self->service_command, components => $self->components,
+             autostart => $self->autostart, autostart_terminal => $self->autostart_terminal };
 }
 
 1;
@@ -172,6 +183,10 @@ and hyphens (up to 64 characters). The names service and window_manager
 are reserved. The default list is empty. Commands must stay in the
 foreground. Each configured component is required in this checkpoint.
 
+C<autostart> defaults to 0. Set it to 1 to run desktop files from the
+XDG autostart folders. C<autostart_terminal> is the command prefix for
+entries that need a terminal. It defaults to C<['xterm', '-e']>.
+
 =head2 load($path)
 
 Read settings from the given file. Missing files and bad JSON are errors.
@@ -205,6 +220,14 @@ Return a copy of the service command or undef if disabled.
 =head2 components
 
 Return a deep copy of the ordered component list.
+
+=head2 autostart
+
+Return whether XDG autostart is enabled.
+
+=head2 autostart_terminal
+
+Return a copy of the terminal command prefix.
 
 =head2 as_hash
 

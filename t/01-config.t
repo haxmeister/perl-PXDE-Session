@@ -64,4 +64,8 @@ for my $case (
     }
 }
 ok(!eval { PXDE::Session::Config->load("$dir/missing"); 1 }, 'missing file rejected');
+is($c->autostart, 0, 'autostart defaults off');
+is_deeply($c->autostart_terminal, ['xterm', '-e'], 'default terminal prefix');
+ok(!eval { PXDE::Session::Config->new(autostart => 'yes'); 1 }, 'invalid autostart rejected');
+ok(!eval { PXDE::Session::Config->new(autostart_terminal => []); 1 }, 'invalid terminal rejected');
 done_testing;

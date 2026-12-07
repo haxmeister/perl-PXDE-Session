@@ -19,3 +19,5 @@ t/PXDESessionTestBus.pm
 lib/PXDE/Session/ServiceReady.pm
 t/05-service.t
 t/06-components.t
+lib/PXDE/Session/Autostart.pm
+t/07-autostart.t
