@@ -22,6 +22,7 @@ sub new ($class, %option) {
     return bless {
         config => $config, on_ready => $ready, state => 'new', status => undef,
         loop => Linux::Event::Loop->new, components => {}, component_order => [], autostart => {}, autostart_order => [],
+        component_specs => {}, restart_count => {}, restart_timers => {},
     }, $class;
 }
 
@@ -34,6 +35,10 @@ sub service_pid ($self) { return $self->{service} ? $self->{service}->pid : unde
 
 sub component_pid ($self, $name) {
     return $self->{components}{$name} ? $self->{components}{$name}->pid : undef;
+}
+
+sub component_restart_count ($self, $name) {
+    return $self->{restart_count}{$name} // 0;
 }
 
 sub autostart_pid ($self, $id) {
@@ -80,7 +85,7 @@ sub start ($self) {
                     $status = 1;
                 }
                 delete $self->{child};
-                if ($self->{service} || keys %{$self->{components}} || keys %{$self->{autostart}}) {
+                if ($self->{service} || keys %{$self->{components}} || keys %{$self->{autostart}} || keys %{$self->{restart_timers}}) {
                     $self->{failure} = $status || (!$requested ? 1 : 0);
                     if ($self->{state} eq 'stopping') { $self->_advance_shutdown }
                     else { $self->stop }
@@ -147,23 +152,58 @@ sub _wm_ready ($self) {
 
 sub _start_components ($self) {
     return unless $self->{state} eq 'starting';
-    my $weak = $self;
-    weaken($weak);
     for my $entry (@{$self->{config}->components}) {
         my $name = $entry->{name};
-        my $ok = eval {
-            $self->{components}{$name} = Linux::Event::Kernel::Process->spawn(
-                loop => $self->{loop}, command => $entry->{command}, stdin => 'null', unblock_signals => [SIGINT, SIGTERM],
-                on_exit => sub ($p) {
-                    $weak->_component_exit($name, $p) if $weak;
-                },
-            );
-            push @{$self->{component_order}}, $name;
-            1;
-        };
+        $self->{component_specs}{$name} = $entry;
+        push @{$self->{component_order}}, $name;
+        my $ok = eval { $self->_spawn_component($name); 1 };
         return $self->_startup_failed("Cannot start component $name: $@") unless $ok;
     }
     $self->_start_autostart;
+}
+
+sub _spawn_component ($self, $name) {
+    my $weak = $self;
+    weaken($weak);
+    $self->{components}{$name} = Linux::Event::Kernel::Process->spawn(
+        loop => $self->{loop}, command => $self->{component_specs}{$name}{command},
+        stdin => 'null', unblock_signals => [SIGINT, SIGTERM],
+        on_exit => sub ($p) { $weak->_component_exit($name, $p) if $weak },
+    );
+}
+
+sub _recover_component ($self, $name, $reason) {
+    return unless $self->{state} eq 'running';
+    my $entry = $self->{component_specs}{$name};
+    my $limit = $entry->{restart_limit} // 0;
+    my $count = $self->component_restart_count($name);
+    if ($count >= $limit) {
+        return $self->_startup_failed("Component $name $reason; restart limit exhausted ($count/$limit)\n");
+    }
+    warn "Component $name $reason; scheduling restart " . ($count + 1) . "/$limit\n";
+    my $weak = $self;
+    weaken($weak);
+    $self->{restart_timers}{$name} = Linux::Event::Kernel::Timer->new(
+        loop => $self->{loop}, after => $entry->{restart_delay} // 1,
+        on_timer => sub ($timer) {
+            return unless $weak;
+            delete $weak->{restart_timers}{$name};
+            return unless $weak->{state} eq 'running';
+            ++$weak->{restart_count}{$name};
+            my $ok = eval { $weak->_spawn_component($name); 1 };
+            unless ($ok) {
+                my $error = "$@";
+                $error =~ s/\s+\z//;
+                $weak->_recover_component($name, "restart failed ($error)");
+            }
+        },
+    );
+}
+
+sub _cancel_restarts ($self) {
+    my $timers = $self->{restart_timers};
+    $self->{restart_timers} = {};
+    $_->cancel for values %$timers;
 }
 
 sub _start_autostart ($self) {
@@ -205,7 +245,11 @@ sub _component_exit ($self, $name, $process) {
         my $code = $process->exit_code;
         my $sig = $process->term_signal;
         my $reason = defined($code) ? "exit $code" : defined($sig) ? "signal $sig" : 'unknown status';
-        $self->_startup_failed("Component $name exited unexpectedly ($reason)\n");
+        if ($self->{state} eq 'running') {
+            $self->_recover_component($name, "exited unexpectedly ($reason)");
+        } else {
+            $self->_startup_failed("Component $name exited unexpectedly ($reason)\n");
+        }
     } else {
         $self->_advance_shutdown;
     }
@@ -244,6 +288,7 @@ sub stop ($self) {
         return $self;
     }
     $self->{state} = 'stopping';
+    $self->_cancel_restarts;
     $self->_clear_startup;
     $self->_advance_shutdown;
     return $self;
@@ -303,6 +348,7 @@ sub _stop_wm ($self) {
 }
 
 sub _finish ($self, $status) {
+    $self->_cancel_restarts;
     $self->_clear_startup;
     delete $self->{on_ready};
     if (my $t = delete $self->{component_deadline}) { $t->cancel }
@@ -405,6 +451,12 @@ Return the managed service PID, or undef if disabled or exited.
 
 Return the PID of a named desktop component, or undef if it is not running.
 
+=head2 component_restart_count($name)
+
+Return the number of restart attempts made for a named component in this
+session. The initial launch does not count. A pending restart does not
+count until it is attempted. Unknown names return zero.
+
 =head2 autostart_pid($id)
 
 Return the PID of a running autostart app by its desktop filename,
@@ -421,11 +473,13 @@ Use the session's stop method instead.
 Only direct children are managed. They must stay in the foreground.
 The optional shared service starts after window manager readiness and
 stops before the window manager. Unexpected service exit ends the session.
-An unexpected exit of a configured desktop component ends the session.
+A configured desktop component may restart after an unexpected exit if
+its settings allow it. The session ends if the restart limit is exhausted
+or the initial launch fails. Pending restarts are cancelled on logout.
 Autostart apps are optional: an app exit or failed launch does not end
 the session. Live direct autostart children are stopped at logout.
-This checkpoint does not manage descendants, restart programs, or
-install a display manager entry. The
+This checkpoint does not manage descendants, restart the shared service
+or window manager, or install a display manager entry. The
 X11 check is not an atomic lock against another manager starting at the
 same time. Never use a replacement command on an existing desktop.
 

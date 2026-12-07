@@ -68,4 +68,17 @@ is($c->autostart, 0, 'autostart defaults off');
 is_deeply($c->autostart_terminal, ['xterm', '-e'], 'default terminal prefix');
 ok(!eval { PXDE::Session::Config->new(autostart => 'yes'); 1 }, 'invalid autostart rejected');
 ok(!eval { PXDE::Session::Config->new(autostart_terminal => []); 1 }, 'invalid terminal rejected');
+my $recovery = PXDE::Session::Config->new(components => [
+    {name => 'panel', command => ['pxde-panel'], restart_limit => 3, restart_delay => 0.5},
+]);
+is_deeply($recovery->components, [
+    {name => 'panel', command => ['pxde-panel'], restart_limit => 3, restart_delay => 0.5},
+], 'restart settings exported');
+for my $bad ({restart_limit => -1}, {restart_limit => 11}, {restart_limit => 1.5},
+    {restart_limit => undef}, {restart_delay => 0}, {restart_delay => 61},
+    {restart_delay => 'fast'}, {restart_delay => undef}) {
+    ok(!eval { PXDE::Session::Config->new(components => [
+        {name => 'panel', command => ['x'], %$bad}
+    ]); 1 }, 'reject invalid restart settings');
+}
 done_testing;

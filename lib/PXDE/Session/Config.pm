@@ -41,7 +41,8 @@ sub new ($class, %option) {
     my (@components, %seen);
     for my $entry (@$list) {
         croak 'Each component needs a name and command'
-            unless ref($entry) eq 'HASH' && keys(%$entry) == 2
+            unless ref($entry) eq 'HASH'
+                && !grep({ $_ ne 'name' && $_ ne 'command' && $_ ne 'restart_limit' && $_ ne 'restart_delay' } keys %$entry)
                 && exists($entry->{name}) && exists($entry->{command});
         my $name = $entry->{name};
         croak 'Invalid or reserved component name'
@@ -49,7 +50,21 @@ sub new ($class, %option) {
                 && $name =~ /\A[a-zA-Z][a-zA-Z0-9_-]{0,63}\z/
                 && $name ne 'window_manager' && $name ne 'service';
         croak "Duplicate component name: $name" if $seen{$name}++;
-        push @components, { name => "$name", command => _command($entry->{command}, $name) };
+        my %recovery;
+        if (exists $entry->{restart_limit}) {
+            my $limit = $entry->{restart_limit};
+            croak "restart_limit for $name must be an integer from 0 to 10"
+                unless defined($limit) && !ref($limit) && $limit =~ /\A(?:[0-9]|10)\z/;
+            $recovery{restart_limit} = 0 + $limit;
+        }
+        if (exists $entry->{restart_delay}) {
+            my $delay = $entry->{restart_delay};
+            croak "restart_delay for $name must be from 0.1 to 60 seconds"
+                unless defined($delay) && !ref($delay) && $delay =~ /\A\d+(?:\.\d+)?\z/
+                    && $delay >= 0.1 && $delay <= 60;
+            $recovery{restart_delay} = 0 + $delay;
+        }
+        push @components, { name => "$name", command => _command($entry->{command}, $name), %recovery };
     }
     my @cmd = @$cmd;
     my $timeout = $config{shutdown_timeout};
@@ -117,7 +132,7 @@ sub service_command ($self) {
     return $self->{service_command} ? [@{$self->{service_command}}] : undef;
 }
 sub components ($self) {
-    return [map { { name => $_->{name}, command => [@{$_->{command}}] } } @{$self->{components}}];
+    return [map { { %$_, command => [@{$_->{command}}] } } @{$self->{components}}];
 }
 sub autostart ($self) { $self->{autostart} }
 sub autostart_terminal ($self) { [@{$self->{autostart_terminal}}] }
@@ -181,7 +196,13 @@ entry has a unique name and a command argument list. For example:
 Names start with a letter and may contain letters, digits, underscores
 and hyphens (up to 64 characters). The names service and window_manager
 are reserved. The default list is empty. Commands must stay in the
-foreground. Each configured component is required in this checkpoint.
+foreground. Each configured component is required.
+
+A component can also have C<restart_limit> (0 to 10, default 0) and
+C<restart_delay> (0.1 to 60 seconds, default 1). The limit is the total
+number of restart attempts allowed during one session, not counting the
+first launch. Any unexpected exit can trigger a restart, even exit 0.
+A failed initial launch or exhausted restart limit ends the session.
 
 C<autostart> defaults to 0. Set it to 1 to run desktop files from the
 XDG autostart folders. C<autostart_terminal> is the command prefix for

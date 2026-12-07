@@ -58,8 +58,9 @@ disposable Xvfb server. X11 mode checks for an existing window manager before la
 ## Development status
 
 The session manages the foreground window manager, optional service and
-configured desktop components. It does not manage child descendants or
-restart failed programs yet. Display manager support is a later milestone.
+configured desktop components and optional autostart apps. It can restart
+configured components within a fixed limit. It does not manage child
+descendants. Display manager support is a later milestone.
 
 See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 
@@ -142,8 +143,9 @@ want a graphical panel. Add a components list to the settings:
 Each component has a unique name and a command argument list. The session
 starts them in list order after the window manager and optional service
 are ready. A component must stay in the foreground. Starting a process
-is not proof that its graphical window is ready. An unexpected exit or
-failed start shuts down the session for now; restart policies come later.
+is not proof that its graphical window is ready. By default, an unexpected
+exit or failed start shuts down the session. You can enable limited restarts
+for individual components.
 On logout, components receive TERM in reverse list order and share one
 shutdown deadline. The service and then the window manager stop only
 after all components have been reaped. The session itself does not load
@@ -183,3 +185,20 @@ fallback for D-Bus activation). Vendor-specific conditions and delays,
 removable-media autorun, and D-Bus activation itself are not implemented.
 For safe tests, set both XDG_CONFIG_HOME and XDG_CONFIG_DIRS to private
 folders, not the folders used by your live desktop.
+
+## Recover from a desktop component crash
+
+Add a restart limit and delay to a component if you want it to restart:
+
+    {"name":"panel", "command":["pxde-panel","--service"],
+     "restart_limit":3, "restart_delay":1}
+
+The limit is the total number of restart attempts in one session (0 to 10,
+default 0). The first launch does not count. The delay is 0.1 to 60 seconds
+(default 1). A one-shot event timer schedules each restart. The session
+stays running during the delay. Any unexpected exit, including exit 0,
+can trigger a restart. Failed replacement launches count toward the limit.
+If the limit runs out, or the first launch fails, the session shuts down
+with an error. Logout cancels all pending restarts. The window manager and
+shared service remain critical and are not restarted. Autostart apps are
+not restarted either. This avoids endless crash loops.

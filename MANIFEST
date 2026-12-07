@@ -21,3 +21,4 @@ t/05-service.t
 t/06-components.t
 lib/PXDE/Session/Autostart.pm
 t/07-autostart.t
+t/08-recovery.t
