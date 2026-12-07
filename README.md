@@ -148,3 +148,14 @@ On logout, components receive TERM in reverse list order and share one
 shutdown deadline. The service and then the window manager stop only
 after all components have been reaped. The session itself does not load
 RmlUi. Use the isolated Xvfb command above for manual graphical tests.
+
+For a full graphical test, install PXDE::Panel from its service-integration
+branch and its RmlUi dependencies. Run:
+
+    PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 \
+        PXDE_SESSION_REQUIRE_PANEL=1 make test
+
+The graphical test waits for a real mapped dock window on the private
+Xvfb display, then stops the panel, service and window manager. The
+ordinary CI suite runs mock component and real service lifecycle tests
+without requiring graphical libraries.

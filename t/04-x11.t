@@ -3,6 +3,7 @@ use Test::More;
 use File::Temp qw(tempdir);
 use PXDE::Session;
 use PXDE::Session::Config;
+use Linux::Event::Kernel::Timer;
 use lib 't';
 use PXDESessionTestDisplay;
 use PXDESessionTestBus;
@@ -97,6 +98,64 @@ SKIP: {
     is($called, 1, 'combined session reached readiness');
     is($s->service_pid, undef, 'combined service reaped');
     is($s->child_pid, undef, 'combined manager reaped');
+}
+SKIP: {
+    skip 'Set PXDE_SESSION_REQUIRE_PANEL=1 for real panel test', 6
+        unless $ENV{PXDE_SESSION_REQUIRE_PANEL};
+    my ($panel) = grep { -f $_ && -x $_ }
+        map { "$_/pxde-panel" } split /:/, ($ENV{PATH} // '');
+    die "Install PXDE::Panel and PXDE::Service for graphical test\n"
+        unless $panel && $service && eval { require PXDE::Panel; require PXDE::Service::Client; 1 };
+    local $ENV{LIBGL_ALWAYS_SOFTWARE} = 1;
+    my $cfg = PXDE::Session::Config->new(x11 => 1,
+        window_manager => [$wm, '--compositor=off'], service_command => [$service],
+        components => [{name => 'panel', command => [$panel, '--service']}],
+        startup_timeout => 20, shutdown_timeout => 5);
+    $s = PXDE::Session->new(config => $cfg);
+    my $x = PXDE::XCB->new;
+    my $root = $x->screen->{root};
+    my $list = $x->intern_atom('_NET_CLIENT_LIST');
+    my $type = $x->intern_atom('_NET_WM_WINDOW_TYPE');
+    my $dock = $x->intern_atom('_NET_WM_WINDOW_TYPE_DOCK');
+    $x->select_input($root, PXDE::XCB::PROPERTY_CHANGE() | PXDE::XCB::SUBSTRUCTURE_NOTIFY());
+    my $window;
+    my $check = sub {
+        return if $window || $s->state ne 'running';
+        my $prop = $x->get_property($root, $list);
+        return unless $prop->{format} == 32;
+        for my $id (unpack 'L*', $prop->{value}) {
+            my $p = eval { $x->get_property($id, $type) };
+            next unless $p && $p->{format} == 32 && grep { $_ == $dock } unpack 'L*', $p->{value};
+            my $attr = eval { $x->get_window_attributes($id) };
+            next unless $attr && $attr->{map_state} == 2;
+            $window = $id;
+            ok($s->component_pid('panel'), 'real mapped panel is supervised');
+            $s->stop;
+            last;
+        }
+    };
+    # Test-only X11 observer, not part of session supervision.
+    my $w = $s->loop->watch(fd => $x->file_descriptor, read => sub ($w) {
+        1 while $x->poll_event;
+        $check->();
+        # A checked query can also have buffered more events.
+        if ($x->poll_queued_event) {
+            1 while $x->poll_queued_event;
+            $check->();
+        }
+    });
+    my $guard = Linux::Event::Kernel::Timer->new(loop => $s->loop, after => 45,
+        on_timer => sub ($t) { $s->stop });
+    my $status = $s->run;
+    $guard->cancel;
+    $w->cancel;
+    fail('real mapped panel is supervised') unless $window;
+    ok($window, 'real panel dock became visible on Xvfb');
+    is($status, 0, 'graphical session shuts down');
+    is($s->component_pid('panel'), undef, 'real panel reaped');
+    is($s->service_pid, undef, 'graphical service reaped');
+    is($s->child_pid, undef, 'graphical window manager reaped');
+    $x->close;
 }
 $bus->stop;
 $display->stop;

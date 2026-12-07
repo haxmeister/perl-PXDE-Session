@@ -2,6 +2,8 @@ use v5.36;
 use Test::More;
 use File::Temp qw(tempdir);
 use Linux::Event::Kernel::Timer;
+use Linux::Event::Kernel::Signal;
+use POSIX qw(SIGUSR1);
 use PXDE::Session;
 use PXDE::Session::Config;
 my ($service) = grep { -f $_ && -x $_ }
@@ -54,5 +56,40 @@ $s = PXDE::Session->new(config => cfg([$service]), on_ready => sub ($session) {
 });
 is($s->run, 1, 'unexpected service exit after readiness fails session');
 is($s->child_pid, undef, 'manager reaped after service exit');
+
+# A component may use the service while closing. Its TERM handler
+# records whether the service socket is still present.
+my $marker = "$dir/component-stopped";
+my $config = PXDE::Session::Config->new(
+    window_manager => [$^X, '-e', 'sleep 60'], service_command => [$service],
+    startup_timeout => 15, shutdown_timeout => 5,
+    components => [{name => 'panel', command => [$^X, '-e', q{
+        $SIG{TERM} = sub {
+            open my $fh, '>', $ARGV[0] or die $!;
+            print {$fh} -S $ARGV[1] ? 'listening' : 'missing';
+            close $fh;
+            exit 0;
+        };
+        kill 'USR1', getppid();
+        sleep 60;
+    }, $marker, "$dir/pxde-service.sock"]}],
+);
+$s = PXDE::Session->new(config => $config);
+my $watch = Linux::Event::Kernel::Signal->new(loop => $s->loop, signals => SIGUSR1,
+    on_signal => sub ($w, $n, $count) {
+        ok($s->service_pid, 'service started before component');
+        $w->cancel;
+        $s->stop;
+    });
+my $guard = Linux::Event::Kernel::Timer->new(loop => $s->loop, after => 20,
+    on_timer => sub ($t) { fail('component/service test timed out'); $watch->cancel; $s->stop });
+is($s->run, 0, 'component and service shutdown');
+$guard->cancel;
+my $record;
+if (open my $fh, '<', $marker) { local $/; $record = <$fh>; close $fh }
+is($record, 'listening', 'service socket still present during component shutdown');
+is($s->component_pid('panel'), undef, 'component collected');
+is($s->service_pid, undef, 'service collected after component');
+is($s->child_pid, undef, 'window manager collected last');
 
 done_testing;
