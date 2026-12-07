@@ -261,3 +261,31 @@ Log out with pxde-session --logout. Keep your existing desktop entry so
 you can select it again. Remove only the PXDE entry to undo installation.
 This has been designed for X11 login managers; actual login-screen
 compatibility still needs testing. It is not a Wayland session.
+
+## Try an independent PXDE desktop inside XFCE
+
+Install Xephyr, xauth, xdpyinfo, dbus-run-session, mcookie and xterm. Install
+PXDE::Service and PXDE::Panel from their integration branches first.
+Build PXDE::Session, then run this from its source folder:
+
+    sh tools/nested-session.sh
+
+If display :100 is busy, use a different number and optional size:
+
+    sh tools/nested-session.sh 101 1440x900
+
+This opens a nested X11 window, with XFWM4, the service, the panel and a
+test xterm. It keeps your current desktop running outside the window.
+The helper creates private X authority, D-Bus, home, config and runtime
+folders. It does not run your normal autostart files or change the login
+screen. It retains your current PATH so Perlbrew executables can be found.
+It asks SDL to use X11 and Mesa to use software rendering. Xephyr builds
+without working OpenGL support may not be able to display the panel.
+
+Use the command printed by the helper to log out from a second host
+terminal. The helper closes Xephyr and removes the temporary folders once
+PXDE exits. Check that the panel shows the test terminal, that new windows
+can be opened and activated, and that the host desktop remains unchanged.
+If you have the service-backed launcher installed, use it from the nested
+terminal. This is a development test, not a security sandbox: programs
+still run as your user and may access files outside the temporary home.

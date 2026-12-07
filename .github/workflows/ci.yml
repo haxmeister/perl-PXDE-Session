@@ -41,6 +41,7 @@ jobs:
           (cd /tmp/pxde-service && git checkout 2ff3d0d424c850c5da664ffe03bdc2320128c80d && perl Makefile.PL && make && make install)
       - name: Build and test
         run: |
+          sh -n tools/nested-session.sh
           perl Makefile.PL
           make
           PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 timeout 120s make test

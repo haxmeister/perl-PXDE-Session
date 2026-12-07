@@ -26,3 +26,4 @@ lib/PXDE/Session/Control.pm
 t/09-logout.t
 share/xsessions/pxde.desktop
 examples/session.json
+tools/nested-session.sh
