@@ -33,12 +33,13 @@ jobs:
         run: |
           git clone https://github.com/haxmeister/perl-PXDE-DesktopEntry.git /tmp/pxde-entry
           (cd /tmp/pxde-entry && perl Makefile.PL && make && make install)
-          git clone -b feature/batch-icon-lookup https://github.com/haxmeister/perl-PXDE-IconTheme.git /tmp/pxde-icons
+          git clone https://github.com/haxmeister/perl-PXDE-IconTheme.git /tmp/pxde-icons
+          git -C /tmp/pxde-icons checkout 81aab2464f0e26889eb85c82269e348cd3afa5bd
           (cd /tmp/pxde-icons && perl Makefile.PL && make && make install)
           git clone https://github.com/haxmeister/perl-PXDE-X11.git /tmp/pxde-x11
           (cd /tmp/pxde-x11 && perl Makefile.PL && make && make install)
-          git clone -b feature/initial-ipc https://github.com/haxmeister/perl-PXDE-Service.git /tmp/pxde-service
-          (cd /tmp/pxde-service && git checkout 2ff3d0d424c850c5da664ffe03bdc2320128c80d && perl Makefile.PL && make && make install)
+          git clone https://github.com/haxmeister/perl-PXDE-Service.git /tmp/pxde-service
+          (cd /tmp/pxde-service && git checkout 80597b6ea7c5171fac54d61d2714f7f5694ce4a2 && perl Makefile.PL && make && make install)
       - name: Build and test
         run: |
           sh -n tools/nested-session.sh
@@ -47,6 +48,7 @@ jobs:
           PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 timeout 120s make test
       - name: Check distribution
         run: |
+          podchecker lib/PXDE/Session.pm lib/PXDE/Session/*.pm
           make distcheck
           make dist
           tar -tzf PXDE-Session-0.001.tar.gz

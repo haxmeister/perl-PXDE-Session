@@ -478,7 +478,7 @@ its settings allow it. The session ends if the restart limit is exhausted
 or the initial launch fails. Pending restarts are cancelled on logout.
 Autostart apps are optional: an app exit or failed launch does not end
 the session. Live direct autostart children are stopped at logout.
-This checkpoint does not manage descendants, restart the shared service
+This release does not manage descendants, restart the shared service
 or window manager. See the README for manual display manager setup. The
 X11 check is not an atomic lock against another manager starting at the
 same time. Never use a replacement command on an existing desktop.

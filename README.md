@@ -1,7 +1,7 @@
 # PXDE::Session
 
-Start and supervise a PXDE desktop session. This is a development
-checkpoint, not a complete desktop session.
+Start and supervise a PXDE desktop session. This first release provides
+a working X11 session using XFWM4, the shared service and the panel.
 
 Requires Linux, Perl 5.36 or newer, and Linux::Event 0.121 or newer.
 No graphical libraries are required. The session unblocks SIGINT and SIGTERM in its
@@ -97,8 +97,7 @@ status. No recurring timer checks X11. Never use --replace on a live desktop.
 
 ## Start the shared desktop service
 
-Install PXDE::Service from its feature/initial-ipc branch (the version with
---notify-ready). Set service_command in the session settings to enable it:
+Install PXDE::Service 0.001 or newer (with --notify-ready). Set service_command in the session settings to enable it:
 
     {
       "x11": 1,
@@ -128,8 +127,7 @@ suite also tests the combined session when the service is installed.
 
 ## Start the panel and other desktop components
 
-Install PXDE::Panel from its feature/service-integration branch if you
-want a graphical panel. Add a components list to the settings:
+Install PXDE::Panel 0.01 or newer if you want a graphical panel. Add a components list to the settings:
 
     {
       "x11": 1,
@@ -151,8 +149,8 @@ shutdown deadline. The service and then the window manager stop only
 after all components have been reaped. The session itself does not load
 RmlUi. Use the isolated Xvfb command above for manual graphical tests.
 
-For a full graphical test, install PXDE::Panel from its service-integration
-branch and its RmlUi dependencies. Run:
+For a full graphical test, install PXDE::Panel 0.01 or newer
+and its RmlUi dependencies. Run:
 
     PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 \
         PXDE_SESSION_REQUIRE_PANEL=1 make test
@@ -265,7 +263,7 @@ compatibility still needs testing. It is not a Wayland session.
 ## Try an independent PXDE desktop inside XFCE
 
 Install Xephyr, xauth, xdpyinfo, dbus-run-session, mcookie and xterm. Install
-PXDE::Service and PXDE::Panel from their integration branches first.
+PXDE::Service and PXDE::Panel from their releases first.
 Build PXDE::Session, then run this from its source folder:
 
     sh tools/nested-session.sh
