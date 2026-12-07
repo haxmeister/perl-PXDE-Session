@@ -24,11 +24,21 @@ jobs:
         run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
       - name: Install PXDE::XCB
         run: cpanm --notest https://github.com/haxmeister/perl-PXDE-XCB.git
+      - name: Install shared service and dependencies
+        run: |
+          git clone https://github.com/haxmeister/perl-PXDE-DesktopEntry.git /tmp/pxde-entry
+          (cd /tmp/pxde-entry && perl Makefile.PL && make && make install)
+          git clone -b feature/batch-icon-lookup https://github.com/haxmeister/perl-PXDE-IconTheme.git /tmp/pxde-icons
+          (cd /tmp/pxde-icons && perl Makefile.PL && make && make install)
+          git clone https://github.com/haxmeister/perl-PXDE-X11.git /tmp/pxde-x11
+          (cd /tmp/pxde-x11 && perl Makefile.PL && make && make install)
+          git clone -b feature/initial-ipc https://github.com/haxmeister/perl-PXDE-Service.git /tmp/pxde-service
+          (cd /tmp/pxde-service && git checkout 2ff3d0d424c850c5da664ffe03bdc2320128c80d && perl Makefile.PL && make && make install)
       - name: Build and test
         run: |
           perl Makefile.PL
           make
-          PXDE_SESSION_REQUIRE_X11=1 timeout 90s make test
+          PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 timeout 120s make test
       - name: Check distribution
         run: |
           make distcheck
@@ -39,4 +49,4 @@ jobs:
           cd dist-test/PXDE-Session-0.001
           perl Makefile.PL
           make
-          PXDE_SESSION_REQUIRE_X11=1 timeout 90s make test
+          PXDE_SESSION_REQUIRE_X11=1 PXDE_SESSION_REQUIRE_SERVICE=1 timeout 120s make test

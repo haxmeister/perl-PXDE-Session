@@ -78,6 +78,26 @@ is($s->state, 'starting', 'wait for X11 readiness');
 is($s->run, 0, 'real XFWM4 shutdown');
 is($ready, 1, 'ready called exactly once');
 is($s->child_pid, undef, 'real manager reaped');
+my ($service) = grep { -f $_ && -x $_ }
+    map { "$_/pxde-service" } split /:/, ($ENV{PATH} // '');
+SKIP: {
+    unless ($service && eval { require PXDE::Service::Client; 1 } && $< != 0) {
+        die "Development PXDE::Service required\n" if $ENV{PXDE_SESSION_REQUIRE_SERVICE};
+        skip 'Development PXDE::Service not installed', 4;
+    }
+    my $cfg = PXDE::Session::Config->new(x11 => 1,
+        window_manager => [$wm, '--compositor=off'], service_command => [$service],
+        startup_timeout => 20, shutdown_timeout => 5);
+    my $called = 0;
+    $s = PXDE::Session->new(config => $cfg, on_ready => sub ($session) {
+        $called++;
+        $session->stop;
+    });
+    is($s->run, 0, 'combined X11 and service session');
+    is($called, 1, 'combined session reached readiness');
+    is($s->service_pid, undef, 'combined service reaped');
+    is($s->child_pid, undef, 'combined manager reaped');
+}
 $bus->stop;
 $display->stop;
 done_testing;

@@ -16,3 +16,5 @@ lib/PXDE/Session/WMReady.pm
 t/04-x11.t
 t/PXDESessionTestDisplay.pm
 t/PXDESessionTestBus.pm
+lib/PXDE/Session/ServiceReady.pm
+t/05-service.t

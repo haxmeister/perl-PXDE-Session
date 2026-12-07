@@ -30,6 +30,8 @@ sub status ($self) { return $self->{status} }
 sub loop ($self) { return $self->{loop} }
 sub child_pid ($self) { return $self->{child} ? $self->{child}->pid : undef }
 
+sub service_pid ($self) { return $self->{service} ? $self->{service}->pid : undef }
+
 sub start ($self) {
     croak 'Session can only be started once' unless $self->{state} eq 'new';
     $self->{state} = 'starting';
@@ -45,7 +47,7 @@ sub start ($self) {
             weaken($weak);
             $self->{wm_ready} = PXDE::Session::WMReady->new(
                 loop => $self->{loop},
-                on_ready => sub { $weak->_ready if $weak },
+                on_ready => sub { $weak->_wm_ready if $weak },
                 on_error => sub ($message) { $weak->_startup_failed($message) if $weak },
             );
             $self->{startup_deadline} = Linux::Event::Kernel::Timer->new(
@@ -70,10 +72,16 @@ sub start ($self) {
                     $status = 1;
                 }
                 delete $self->{child};
-                $self->_finish($status);
+                if ($self->{service}) {
+                    $self->{failure} = $status || (!$requested ? 1 : 0);
+                    if ($self->{state} eq 'stopping') { $self->{service}->stop }
+                    else { $self->stop }
+                } else {
+                    $self->_finish($status);
+                }
             },
         );
-        $self->_ready unless $self->{config}->x11;
+        $self->_wm_ready unless $self->{config}->x11;
         1;
     };
     if (!$ok) {
@@ -93,6 +101,40 @@ sub _startup_failed ($self, $message) {
     warn $message;
     $self->{failure} = 1;
     $self->stop;
+}
+
+sub _wm_ready ($self) {
+    return unless $self->{state} eq 'starting';
+    $self->_clear_startup;
+    my $command = $self->{config}->service_command;
+    return $self->_ready unless $command;
+    my $weak = $self;
+    weaken($weak);
+    my $ok = eval {
+        require PXDE::Session::ServiceReady;
+        $self->{service} = PXDE::Session::ServiceReady->new(
+            loop => $self->{loop}, command => $command,
+            x11 => $self->{config}->x11, timeout => $self->{config}->startup_timeout,
+            shutdown_timeout => $self->{config}->shutdown_timeout,
+            on_ready => sub { $weak->_ready if $weak },
+            on_error => sub ($message) { $weak->_startup_failed($message) if $weak },
+            on_exit => sub ($requested, $code, $signal) {
+                return unless $weak;
+                delete $weak->{service};
+                unless ($requested && $weak->{state} eq 'stopping') {
+                    warn "PXDE service exited unexpectedly\n";
+                    $weak->{failure} = 1;
+                }
+                if ($weak->{state} eq 'stopping') {
+                    $weak->_stop_wm;
+                } else {
+                    $weak->stop;
+                }
+            },
+        );
+        1;
+    };
+    $self->_startup_failed("Cannot start PXDE service: $@") unless $ok;
 }
 
 sub _ready ($self) {
@@ -129,6 +171,14 @@ sub stop ($self) {
     }
     $self->{state} = 'stopping';
     $self->_clear_startup;
+    if ($self->{service}) { $self->{service}->stop }
+    else { $self->_stop_wm }
+    return $self;
+}
+
+sub _stop_wm ($self) {
+    return $self->_finish($self->{failure} // 0) unless $self->{child};
+    return if $self->{deadline};
     $self->_send(SIGTERM);
     $self->{deadline} = Linux::Event::Kernel::Timer->new(
         loop => $self->{loop}, after => $self->{config}->shutdown_timeout,
@@ -188,8 +238,9 @@ Its standard input is connected to /dev/null.
 
 Make a session with its own event loop. No program is started yet.
 The optional C<on_ready> callback takes the session object. It runs once
-when the session enters running state. In mock mode it runs inside start;
-in X11 mode it runs from the event loop.
+when the session enters running state. With a service configured, this
+happens only after the service responds to IPC and its X11 worker is ready.
+Without X11 or a service it runs inside start.
 The config object is optional. See L<PXDE::Session::Config>.
 
 =head2 start
@@ -206,7 +257,7 @@ shutdown returns 0 once the child has been collected.
 
 =head2 stop
 
-Ask the child to exit with SIGTERM. If it is still alive after the
+Ask the service (if enabled), then the window manager, to exit with SIGTERM. If it is still alive after the
 configured delay, send SIGKILL. Keep the loop running until the child
 exits. Calling stop again is safe. Calling it before start closes the
 unused session without starting a child.
@@ -225,6 +276,10 @@ Return the final exit code, or undef before the session stops.
 
 Return the managed child's PID, or undef when there is no child.
 
+=head2 service_pid
+
+Return the managed service PID, or undef if disabled or exited.
+
 =head2 loop
 
 Return the session's Linux::Event loop. You may add timers or other
@@ -234,8 +289,10 @@ Use the session's stop method instead.
 =head1 LIMITS
 
 Only the direct child is managed. It must stay in the foreground.
-This checkpoint does not manage descendants, restart programs, start
-the shared service or panel, or install a display manager entry. The
+The optional shared service starts after window manager readiness and
+stops before the window manager. Unexpected service exit ends the session.
+This checkpoint does not manage descendants, restart programs, start the
+panel, or install a display manager entry. The
 X11 check is not an atomic lock against another manager starting at the
 same time. Never use a replacement command on an existing desktop.
 

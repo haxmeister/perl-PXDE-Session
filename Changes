@@ -6,3 +6,5 @@ Revision history for PXDE::Session
     - Add a safe configuration-check mode and mock process tests.
     - Add opt-in X11 window manager preflight and event-driven readiness.
     - Run XFWM4 tests with a private D-Bus session for Xfconf.
+    - Start the optional shared desktop service after window manager readiness.
+    - Verify IPC ping and X11 worker readiness; stop the service before the manager.

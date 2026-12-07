@@ -56,10 +56,9 @@ disposable Xvfb server. X11 mode checks for an existing window manager before la
 
 ## Development status
 
-The session manages one direct foreground child. It returns that child's
+The session manages the foreground window manager and optional service. It returns that child's
 exit status unless shutdown was requested. It does not manage child
-descendants or restart failed programs yet. Service readiness, panel
-startup, autostart, and display manager support are later milestones.
+descendants or restart failed programs yet. Panel startup, autostart, and display manager support are later milestones.
 
 See perldoc PXDE::Session and perldoc PXDE::Session::Config for the API.
 
@@ -93,3 +92,34 @@ if another client already holds the window manager redirect mask.
 It waits for the root and child EWMH support properties to agree and
 for the root redirect mask to be set. A failed start ends with a nonzero
 status. No recurring timer checks X11. Never use --replace on a live desktop.
+
+## Start the shared desktop service
+
+Install PXDE::Service from its feature/initial-ipc branch (the version with
+--notify-ready). Set service_command in the session settings to enable it:
+
+    {
+      "x11": 1,
+      "window_manager": ["xfwm4"],
+      "service_command": ["pxde-service", "--icon-theme", "Tango"],
+      "startup_timeout": 10,
+      "shutdown_timeout": 5
+    }
+
+The session uses XDG_RUNTIME_DIR for the service socket. Use an empty,
+private directory owned by your user with mode 0700 for tests. Do not
+use your live desktop's runtime directory in a test. Do not supply
+--runtime-dir, --display, --x11, --no-x11 or --notify-ready in the command.
+The session adds the runtime and X11 settings itself. The service is disabled
+by default. It starts after the manager, and stops before the manager.
+The session waits for a successful ping and, in X11 mode, the first ready
+state of the service's desktop worker. Each startup stage has its own
+one-shot deadline. An unexpected service exit ends the session with an error.
+No panel or launcher is started yet.
+
+Run the service integration tests with:
+
+    PXDE_SESSION_REQUIRE_SERVICE=1 make test
+
+These tests use a private runtime directory and headless service. The X11
+suite also tests the combined session when the service is installed.

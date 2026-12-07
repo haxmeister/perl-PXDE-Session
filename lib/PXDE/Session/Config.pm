@@ -23,24 +23,16 @@ sub new ($class, %option) {
         shutdown_timeout => 5,
         startup_timeout => 10,
         x11 => 0,
+        service_command => undef,
         %option,
     );
     croak 'Unknown setting: ' . join(', ', sort grep {
-        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11'
-    } keys %config) if keys(%config) != 4;
-    my $cmd = $config{window_manager};
-    croak 'window_manager must be a nonempty array of command arguments'
-        unless ref($cmd) eq 'ARRAY' && @$cmd;
-    my @cmd;
-    for my $arg (@$cmd) {
-        croak 'Command arguments must be defined strings without NUL'
-            if !defined($arg) || ref($arg) || $arg =~ /\0/;
-        my $copy = "$arg";
-        utf8::downgrade($copy, 1)
-            or croak 'Command arguments must be byte strings';
-        push @cmd, $copy;
-    }
-    croak 'Window manager executable cannot be empty' if $cmd[0] eq '';
+        $_ ne 'window_manager' && $_ ne 'shutdown_timeout' && $_ ne 'startup_timeout' && $_ ne 'x11' && $_ ne 'service_command'
+    } keys %config) if keys(%config) != 5;
+    my $cmd = _command($config{window_manager}, 'window_manager');
+    my $service = defined($config{service_command})
+        ? _command($config{service_command}, 'service_command') : undef;
+    my @cmd = @$cmd;
     my $timeout = $config{shutdown_timeout};
     croak 'shutdown_timeout must be a number from 0.01 to 60 seconds'
         unless defined($timeout) && !ref($timeout)
@@ -56,7 +48,23 @@ sub new ($class, %option) {
     croak 'x11 must be true, false, 1 or 0'
         unless defined($x11) && !ref($x11) && $x11 =~ /\A[01]\z/;
     return bless { window_manager => \@cmd, shutdown_timeout => 0 + $timeout,
-        startup_timeout => 0 + $startup, x11 => 0 + $x11 }, $class;
+        startup_timeout => 0 + $startup, x11 => 0 + $x11,
+        service_command => $service }, $class;
+}
+
+sub _command ($cmd, $name) {
+    croak "$name must be a nonempty array of command arguments"
+        unless ref($cmd) eq 'ARRAY' && @$cmd;
+    my @copy;
+    for my $arg (@$cmd) {
+        croak 'Command arguments must be defined strings without NUL'
+            if !defined($arg) || ref($arg) || $arg =~ /\0/;
+        my $bytes = "$arg";
+        utf8::downgrade($bytes, 1) or croak 'Command arguments must be byte strings';
+        push @copy, $bytes;
+    }
+    croak "$name executable cannot be empty" if $copy[0] eq '';
+    return \@copy;
 }
 
 sub load ($class, $path) {
@@ -80,10 +88,13 @@ sub window_manager ($self) { return [@{$self->{window_manager}}] }
 sub shutdown_timeout ($self) { return $self->{shutdown_timeout} }
 sub startup_timeout ($self) { return $self->{startup_timeout} }
 sub x11 ($self) { return $self->{x11} }
+sub service_command ($self) {
+    return $self->{service_command} ? [@{$self->{service_command}}] : undef;
+}
 sub as_hash ($self) {
     return { window_manager => $self->window_manager,
              shutdown_timeout => $self->shutdown_timeout, startup_timeout => $self->startup_timeout,
-             x11 => $self->x11 };
+             x11 => $self->x11, service_command => $self->service_command };
 }
 
 1;
@@ -124,6 +135,11 @@ C<x11> defaults to 0 for mock process tests. Set it to 1 for an X11
 session. C<startup_timeout> defaults to 10 seconds and must be between
 0.01 and 60. It limits the wait for the window manager to become ready.
 
+C<service_command> is optional. Set it to a list such as
+C<['pxde-service', '--icon-theme', 'Tango']> to start the shared service.
+The session adds its own readiness, runtime directory and X11 options.
+Do not supply those options in the list. The default is undef (disabled).
+
 =head2 load($path)
 
 Read settings from the given file. Missing files and bad JSON are errors.
@@ -149,6 +165,10 @@ Return whether X11 readiness checks are enabled.
 =head2 startup_timeout
 
 Return the startup deadline in seconds.
+
+=head2 service_command
+
+Return a copy of the service command or undef if disabled.
 
 =head2 as_hash
 
