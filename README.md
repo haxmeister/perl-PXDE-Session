@@ -12,8 +12,9 @@ No graphical libraries are required.
     make
     make test
 
-Tests use mock Perl child processes. They never start a window manager,
-change X11 properties, or connect to your running desktop.
+Core tests use mock Perl child processes. Optional X11 tests start a
+window manager on a private Xvfb display with its own D-Bus session.
+Neither test suite connects to your running desktop.
 
 ## Check settings
 
@@ -68,18 +69,24 @@ MIT. Copyright 2026 Joshua S. Day.
 
 ## Test a real window manager
 
-Install PXDE::XCB 0.001 or newer, Xvfb, and xfwm4. The native binding
-is only needed when x11 is enabled. The X11 tests create their own Xvfb
-server; they never use DISPLAY from your desktop.
+Install PXDE::XCB 0.001 or newer, Xvfb, xfwm4, Xfconf and dbus-daemon.
+The native binding is only needed when x11 is enabled. The X11 tests
+create their own Xvfb server, D-Bus session and settings folders.
+They never use DISPLAY or the D-Bus session from your desktop.
 
     PXDE_SESSION_REQUIRE_X11=1 make test
 
 To start the manager manually, use a private display only:
 
-    config=$(mktemp)
-    printf '%s\n' '{"x11":1,"window_manager":["xfwm4","--compositor=off"],"startup_timeout":10}' > "$config"
-    xvfb-run -a perl -Mblib bin/pxde-session --config "$config" --run
-    rm -f "$config"
+    sandbox=$(mktemp -d)
+    mkdir -m 700 "$sandbox/runtime"
+    printf '%s\n' '{"x11":1,"window_manager":["xfwm4","--compositor=off"],"startup_timeout":10}' > "$sandbox/session.json"
+    env -u SESSION_MANAGER -u DBUS_SESSION_BUS_ADDRESS \
+        XDG_CONFIG_HOME="$sandbox/config" XDG_CACHE_HOME="$sandbox/cache" \
+        XDG_DATA_HOME="$sandbox/data" XDG_RUNTIME_DIR="$sandbox/runtime" \
+        dbus-run-session -- xvfb-run -a perl -Mblib bin/pxde-session \
+        --config "$sandbox/session.json" --run
+    rm -rf -- "$sandbox"
 
 Press Ctrl+C to stop. X11 mode is opt-in for now. It refuses to start
 if another client already holds the window manager redirect mask.

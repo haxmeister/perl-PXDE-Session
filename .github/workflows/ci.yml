@@ -19,7 +19,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libssl-dev libxcb1 xvfb xfwm4
+          sudo apt-get install --yes libssl-dev libxcb1 xvfb xfwm4 dbus-daemon dbus-x11 xfconf
       - name: Install Linux::Event
         run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
       - name: Install PXDE::XCB

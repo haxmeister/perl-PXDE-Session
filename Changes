@@ -5,3 +5,4 @@ Revision history for PXDE::Session
     - Use Linux::Event for direct child supervision and shutdown.
     - Add a safe configuration-check mode and mock process tests.
     - Add opt-in X11 window manager preflight and event-driven readiness.
+    - Run XFWM4 tests with a private D-Bus session for Xfconf.

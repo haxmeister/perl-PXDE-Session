@@ -5,6 +5,7 @@ use PXDE::Session;
 use PXDE::Session::Config;
 use lib 't';
 use PXDESessionTestDisplay;
+use PXDESessionTestBus;
 
 unless (eval { require PXDE::XCB; PXDE::XCB->VERSION('0.001'); 1 }) {
     die "PXDE::XCB required\n" if $ENV{PXDE_SESSION_REQUIRE_X11};
@@ -16,8 +17,6 @@ unless ($wm) {
     die "xfwm4 required\n" if $ENV{PXDE_SESSION_REQUIRE_X11};
     plan skip_all => 'Install xfwm4 for X11 tests';
 }
-my $display = PXDESessionTestDisplay->start;
-local $ENV{DISPLAY} = $display->display;
 my $home = tempdir(CLEANUP => 1);
 local $ENV{HOME} = $home;
 local $ENV{XDG_CONFIG_HOME} = "$home/config";
@@ -25,11 +24,25 @@ local $ENV{XDG_CACHE_HOME} = "$home/cache";
 local $ENV{XDG_DATA_HOME} = "$home/data";
 local $ENV{XDG_RUNTIME_DIR} = "$home/runtime";
 mkdir $ENV{XDG_RUNTIME_DIR}, 0700 or die $!;
-local $ENV{DBUS_SESSION_BUS_ADDRESS} = 'unix:path=/nonexistent-pxde-test-bus';
+local $ENV{DBUS_SESSION_BUS_ADDRESS};
+delete $ENV{DBUS_SESSION_BUS_ADDRESS};
+local $ENV{DBUS_SESSION_BUS_PID};
+delete $ENV{DBUS_SESSION_BUS_PID};
+local $ENV{DBUS_STARTER_ADDRESS};
+delete $ENV{DBUS_STARTER_ADDRESS};
+local $ENV{DBUS_STARTER_BUS_TYPE};
+delete $ENV{DBUS_STARTER_BUS_TYPE};
+local $ENV{XFCONF_RUN_IN_TEST_MODE} = 0;
+delete $ENV{XFCONF_RUN_IN_TEST_MODE};
 local $ENV{SESSION_MANAGER};
 delete $ENV{SESSION_MANAGER};
 local $ENV{XAUTHORITY};
 delete $ENV{XAUTHORITY};
+# Xfconf needs a working bus, but must never use the live desktop bus.
+my $bus = PXDESessionTestBus->start;
+local $ENV{DBUS_SESSION_BUS_ADDRESS} = $bus->address;
+my $display = PXDESessionTestDisplay->start;
+local $ENV{DISPLAY} = $display->display;
 
 sub config ($cmd, $timeout = 10) {
     PXDE::Session::Config->new(x11 => 1, window_manager => $cmd,
@@ -64,4 +77,5 @@ is($s->run, 0, 'real XFWM4 shutdown');
 is($ready, 1, 'ready called exactly once');
 is($s->child_pid, undef, 'real manager reaped');
 $display->stop;
+$bus->stop;
 done_testing;
