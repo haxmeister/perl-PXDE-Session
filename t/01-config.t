@@ -5,13 +5,24 @@ use PXDE::Session::Config;
 my $c = PXDE::Session::Config->new;
 is_deeply($c->window_manager, ['xfwm4'], 'default manager');
 is($c->shutdown_timeout, 5, 'default timeout');
+is($c->service_command, undef, 'service disabled by default');
+my $with_service = PXDE::Session::Config->new(
+    service_command => ['pxde-service', '--icon-theme', 'Tango']);
+my $service = $with_service->service_command;
+push @$service, '--help';
+is_deeply($with_service->service_command, ['pxde-service', '--icon-theme', 'Tango'],
+    'service command is copied');
+is_deeply($with_service->as_hash->{service_command}, $with_service->service_command,
+    'service command exported');
 my $cmd = $c->window_manager;
 push @$cmd, '--replace';
 is_deeply($c->window_manager, ['xfwm4'], 'command is copied');
 for my $bad ({extra => 1}, {window_manager => []},
     {window_manager => ['']}, {window_manager => ['x', undef]},
     {window_manager => ["x\0"]}, {shutdown_timeout => 0},
-    {shutdown_timeout => 61}, {shutdown_timeout => 'NaN'}) {
+    {shutdown_timeout => 61}, {shutdown_timeout => 'NaN'}, {service_command => []},
+    {service_command => 'pxde-service'}, {service_command => ['']},
+    {service_command => ['pxde-service', undef]}) {
     ok(!eval { PXDE::Session::Config->new(%$bad); 1 }, 'reject bad setting');
 }
 my $dir = tempdir(CLEANUP => 1);

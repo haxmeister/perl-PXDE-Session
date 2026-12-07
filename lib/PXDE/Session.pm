@@ -223,14 +223,15 @@ PXDE::Session - Start and supervise a PXDE desktop session
 
 =head1 DESCRIPTION
 
-This session manager starts one foreground program and waits for it to
-exit. In X11 mode it checks for an existing window manager before launch
+This session manager starts the foreground window manager and an optional
+shared desktop service. It watches both processes until they exit. In X11 mode it checks for an existing window manager before launch
 and waits for EWMH readiness. Use a private Xvfb display for X11 tests.
 
 Linux::Event watches the child and handles SIGINT and SIGTERM.
 There is no polling loop, extra thread, GTK, GLib or RmlUi.
-The child inherits the current environment and output streams.
-Its standard input is connected to /dev/null.
+Children inherit the current environment. Standard input is connected
+to /dev/null. The service's stdout is reserved for its readiness notice;
+other output streams are inherited.
 
 =head1 METHODS
 
@@ -252,8 +253,9 @@ and leave the session stopped with status 1.
 =head2 run
 
 Start the session if needed and run its loop until the child exits.
-Return the child's exit code, or 128 plus its signal number. A requested
-shutdown returns 0 once the child has been collected.
+Return the window manager's exit code, or 128 plus its signal number.
+Service failure or startup failure returns nonzero. A requested shutdown
+returns 0 once the managed children have been collected.
 
 =head2 stop
 
@@ -265,8 +267,9 @@ unused session without starting a child.
 =head2 state
 
 Return new, starting, running, stopping or stopped. In X11 mode,
-running means a window manager has passed the EWMH readiness check.
-In mock mode it means the child was started.
+running means a window manager has passed the EWMH readiness check and,
+if enabled, the shared service is ready. Without X11 or a service it
+means the child was started.
 
 =head2 status
 

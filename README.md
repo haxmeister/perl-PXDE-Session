@@ -80,10 +80,10 @@ To start the manager manually, use a private display only:
     sandbox=$(mktemp -d)
     mkdir -m 700 "$sandbox/runtime"
     printf '%s\n' '{"x11":1,"window_manager":["xfwm4","--compositor=off"],"startup_timeout":10}' > "$sandbox/session.json"
-    env -u SESSION_MANAGER -u DBUS_SESSION_BUS_ADDRESS \
+    env -u SESSION_MANAGER -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY \
         XDG_CONFIG_HOME="$sandbox/config" XDG_CACHE_HOME="$sandbox/cache" \
         XDG_DATA_HOME="$sandbox/data" XDG_RUNTIME_DIR="$sandbox/runtime" \
-        dbus-run-session -- xvfb-run -a perl -Mblib bin/pxde-session \
+        xvfb-run -a dbus-run-session -- perl -Mblib bin/pxde-session \
         --config "$sandbox/session.json" --run
     rm -rf -- "$sandbox"
 
