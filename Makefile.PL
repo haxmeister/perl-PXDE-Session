@@ -8,7 +8,7 @@ WriteMakefile(
     AUTHOR => 'Joshua S. Day',
     LICENSE => 'mit',
     MIN_PERL_VERSION => '5.036',
-    PREREQ_PM => { 'Linux::Event' => '0.120', 'JSON::PP' => 0 },
+    PREREQ_PM => { 'Linux::Event' => '0.121', 'JSON::PP' => 0 },
     TEST_REQUIRES => { 'Test::More' => 0 },
     EXE_FILES => ['bin/pxde-session'],
     META_MERGE => {

@@ -12,3 +12,4 @@ Revision history for PXDE::Session
     - Stop components before the shared service and window manager.
     - Unblock shutdown signals in spawned children using Linux::Event's new
       unblock_signals option; preserve the parent's signalfd signal mask.
+    - Require released Linux::Event 0.121 for child signal mask handling.

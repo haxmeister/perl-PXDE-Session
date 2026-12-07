@@ -1,7 +1,7 @@
 package PXDE::Session::ServiceReady;
 use v5.36;
 use Scalar::Util qw(weaken);
-use Linux::Event::Kernel::Process;
+use Linux::Event::Kernel::Process 0.121;
 use Linux::Event::Kernel::Timer;
 use POSIX qw(SIGINT SIGTERM SIGKILL);
 
