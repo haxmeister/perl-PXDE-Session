@@ -4,17 +4,22 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         perl: ['5.36', '5.40', '5.44']
     steps:
-      - uses: actions/checkout@v4
-      - uses: shogo82148/actions-setup-perl@v1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: shogo82148/actions-setup-perl@c3e9892cade8a01db1a8498b756f48d6ca98b678 # v1
         with:
           perl-version: ${{ matrix.perl }}
           multi-thread: true
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libssl-dev
       - name: Install Linux::Event
         run: cpanm --notest 'Linux::Event@0.120' || cpanm --notest https://github.com/haxmeister/perl-linux-event.git
       - name: Build and test
