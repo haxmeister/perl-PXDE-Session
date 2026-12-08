@@ -287,3 +287,20 @@ can be opened and activated, and that the host desktop remains unchanged.
 If you have the service-backed launcher installed, use it from the nested
 terminal. This is a development test, not a security sandbox: programs
 still run as your user and may access files outside the temporary home.
+
+## Test a complete theme from source
+
+Build the feature/shared-themes branches of PXDE::Desktop, PXDE::Panel
+and PXDE::Launcher first. From the built Session checkout, run:
+
+    sh tools/nested-session.sh 100 1600x900 --theme-dev \
+        ../perl-PXDE-Desktop ../PXDE-Panel ../perl-PXDE-Launcher
+
+Use your actual checkout paths if they differ. This mode checks the
+resolved theme files and prints the module locations before starting
+Xephyr. It starts both the desktop and panel from the specified builds,
+including the launcher's development library. No install is needed.
+The default theme is the desktop checkout's themes/flightdeck folder.
+Add a fourth path after the three checkouts to choose a different complete
+theme. Theme files remain outside the temporary home directory.
+The normal two-argument nested session command is unchanged.
